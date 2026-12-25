@@ -87,6 +87,15 @@ implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
 
 Then rebuild. That fixes it most of the time.
 
+A weekly GitHub Actions run (Mondays) rebuilds the app and runs a live YouTube smoke test
+(`app/src/test/.../YouTubePlaybackSmokeTest.kt`): it searches YouTube Music, resolves an audio stream and
+downloads its first bytes. GitHub emails you if it fails, which usually means it's time to bump NewPipeExtractor.
+If YouTube bot-checks the CI server, the test is skipped rather than failed. Run it yourself with
+`./gradlew :app:testDebugUnitTest -Psonora.smoke=true`.
+
+NewPipeExtractor v0.27.2 and later are partly written in Kotlin 2.5, so moving past v0.27.1 also means
+upgrading this project's Kotlin plugin (and the Android Gradle plugin and KSP to match) to 2.4 or newer.
+
 ## Notes
 - This is a personal project. Streaming and downloading from YouTube without Premium is against YouTube's Terms of Service. Use it for yourself and don't publish it on the Play Store.
 - NewPipeExtractor is GPL-3.0, so if you distribute this app its source must also be GPL-3.0.

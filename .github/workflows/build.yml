@@ -3,6 +3,10 @@ name: Build APK
 on:
   push:
     branches: [main, "feature/**"]
+  # Weekly health check (Mondays 02:00 UTC, 09:00 in Phnom Penh): rebuild and make sure
+  # YouTube still plays with the pinned NewPipeExtractor. GitHub emails you if it fails.
+  schedule:
+    - cron: "0 2 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -50,3 +54,10 @@ jobs:
           git add -A
           git commit -q -m "Build output for ${{ github.sha }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" build-output
+
+      # Live check against YouTube: search, resolve an audio stream, download its first bytes.
+      # Skipped (not failed) when YouTube bot-checks the CI server, so a failure here means
+      # the extractor is broken: bump NewPipeExtractor in app/build.gradle.kts.
+      - name: YouTube playback smoke test
+        if: success()
+        run: ./gradlew --no-daemon :app:testDebugUnitTest -Psonora.smoke=true --tests "*YouTubePlaybackSmokeTest"
