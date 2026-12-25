@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -48,6 +49,9 @@ import com.sonora.music.AppGraph
 import com.sonora.music.data.db.PlaylistWithCount
 import com.sonora.music.data.model.songsLabel
 import com.sonora.music.ui.components.Artwork
+import com.sonora.music.ui.components.CardSize
+import com.sonora.music.ui.components.MediaListRow
+import com.sonora.music.ui.components.SettingsRow
 import com.sonora.music.ui.components.SkeletonRow
 import com.sonora.music.data.youtube.YtCollection
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +102,7 @@ private fun AccountRow(name: String?, photo: String?, onSignOut: () -> Unit) {
         Artwork(photo, Modifier.size(40.dp), 20.dp, 120)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(name ?: "YouTube Music", style = MaterialTheme.typography.titleSmall)
+            Text(name ?: "YouTube Music", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("Connected", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         TextButton(onClick = onSignOut) { Text("Sign out") }
@@ -203,17 +207,17 @@ fun LibraryScreen(
                 items(3) { SkeletonRow() }
             } else {
                 items(remote, key = { "yt_" + it.id }) { c ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpenRemote(c) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(c.thumbnail, Modifier.size(60.dp), 8.dp, 200)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    MediaListRow(
+                        title = c.title,
+                        subtitle = c.subtitle.ifBlank { "Playlist" },
+                        onClick = { onOpenRemote(c) },
+                        leading = {
+                            Artwork(
+                                c.thumbnail, Modifier.fillMaxSize(), CardSize.ListCorner, 168,
+                                Icons.AutoMirrored.Rounded.QueueMusic,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -362,20 +366,7 @@ fun LibraryScreen(
 
 @Composable
 private fun SettingRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    SettingsRow(title, subtitle, icon = icon, onClick = onClick)
 }
 
 @Composable
@@ -388,58 +379,54 @@ private fun LibraryTile(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier.fillMaxWidth().clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.pressScale(interaction, 0.9f).size(60.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(gradient)),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    MediaListRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier,
+        interaction = interaction,
+        leading = {
+            Box(
+                Modifier.pressScale(interaction, 0.9f).fillMaxSize().clip(RoundedCornerShape(CardSize.Tile))
+                    .background(Brush.linearGradient(gradient)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp)) }
+        },
+    )
 }
 
 @Composable
 private fun PlaylistRow(p: PlaylistWithCount, onClick: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Artwork(p.cover, Modifier.size(60.dp), 8.dp, 200)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(p.playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val kept = p.playlist.id in com.sonora.music.data.offline.OfflinePrefs.settings.collectAsStateWithLifecycle().value.keptPlaylists
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (kept) com.sonora.music.ui.offline.SavedMark()
-                Text("Playlist • ${songsLabel(p.songCount)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val kept = p.playlist.id in com.sonora.music.data.offline.OfflinePrefs.settings.collectAsStateWithLifecycle().value.keptPlaylists
+    val savedMark: @Composable () -> Unit = { com.sonora.music.ui.offline.SavedMark() }
+    MediaListRow(
+        title = p.playlist.name,
+        subtitle = "Playlist • ${songsLabel(p.songCount)}",
+        onClick = onClick,
+        onLongClick = { menu = true },
+        leading = {
+            Artwork(p.cover, Modifier.fillMaxSize(), CardSize.ListCorner, 168, Icons.AutoMirrored.Rounded.QueueMusic)
+        },
+        subtitleLeading = savedMark.takeIf { kept },
+        trailing = {
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                        onClick = { menu = false; onRename() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                        onClick = { menu = false; onDelete() },
+                    )
+                }
             }
-        }
-        Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Rename") },
-                    leadingIcon = { Icon(Icons.Rounded.Edit, null) },
-                    onClick = { menu = false; onRename() },
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete") },
-                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                    onClick = { menu = false; onDelete() },
-                )
-            }
-        }
-    }
+        },
+    )
 }

@@ -54,6 +54,7 @@ fun Artwork(
     modifier: Modifier = Modifier,
     corner: Dp = 6.dp,
     sizePx: Int = 256,
+    placeholder: ImageVector = Icons.Rounded.MusicNote,
 ) {
     val context = LocalContext.current
     val request = remember(url, sizePx) {
@@ -70,7 +71,7 @@ fun Artwork(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.Rounded.MusicNote,
+            placeholder,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
         )
@@ -150,15 +151,16 @@ fun SongRow(
     Row(
         com.sonora.music.ui.offline.offlineDim(modifier, offline.unavailable)
             .fillMaxWidth()
+            .heightIn(min = CardSize.ListRow)
             .combinedClickable(onClick = onClick, onLongClick = onMore)
-            .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp)) {
-            Artwork(song.thumbnail, Modifier.fillMaxSize(), 6.dp, 160)
+        Box(Modifier.size(CardSize.ListArt)) {
+            Artwork(song.thumbnail, Modifier.fillMaxSize(), CardSize.ListCorner, 168)
             if (isCurrent) {
                 Box(
-                    Modifier.matchParentSize().clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.5f)),
+                    Modifier.matchParentSize().clip(RoundedCornerShape(CardSize.ListCorner)).background(Color.Black.copy(alpha = 0.5f)),
                     contentAlignment = Alignment.Center,
                 ) { PlayingBars(isPlaying) }
             }
@@ -166,7 +168,7 @@ fun SongRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                song.title,
+                song.title.ifBlank { "Untitled" },
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -188,7 +190,7 @@ fun SongRow(
                 val sub = status ?: listOfNotNull(
                     song.artist.ifBlank { null },
                     song.durationText.takeIf { song.durationSec > 0 },
-                ).joinToString(" • ")
+                ).joinToString(" • ").ifBlank { "Unknown artist" }
                 Text(
                     sub,
                     style = MaterialTheme.typography.bodyMedium,
@@ -214,48 +216,25 @@ fun SongCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 148.dp,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier
-            .width(width)
-            .pressScale(interaction)
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = LocalIndication.current,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
+    MediaCard(
+        title = song.title,
+        subtitle = song.artist.ifBlank { "Unknown artist" },
+        artworkUrl = song.thumbnail,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier,
+        titleColor = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
     ) {
-        Box {
-            Artwork(song.thumbnail, Modifier.size(width), 10.dp, 420)
-            if (isCurrent) {
-                Box(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp)
-                        .clip(RoundedCornerShape(15.dp)).background(Color.Black.copy(alpha = 0.6f)),
-                    contentAlignment = Alignment.Center,
-                ) { PlayingBars(isPlaying, Modifier.size(14.dp)) }
-            }
+        if (isCurrent) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(8.dp).size(30.dp)
+                    .clip(RoundedCornerShape(15.dp)).background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center,
+            ) { PlayingBars(isPlaying, Modifier.size(14.dp)) }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            song.title,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            song.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -272,7 +251,7 @@ fun SectionHeader(title: String, subtitle: String? = null, modifier: Modifier = 
             )
             Spacer(Modifier.height(2.dp))
         }
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -293,8 +272,11 @@ fun Modifier.shimmer(corner: Dp = 6.dp): Modifier {
 
 @Composable
 fun SkeletonRow() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).shimmer())
+    Row(
+        Modifier.fillMaxWidth().height(CardSize.ListRow).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(CardSize.ListArt).shimmer(CardSize.ListCorner))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth(0.7f).height(14.dp).shimmer(4.dp))

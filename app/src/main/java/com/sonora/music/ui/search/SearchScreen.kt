@@ -49,6 +49,7 @@ import com.sonora.music.ui.components.EmptyState
 import com.sonora.music.ui.components.SkeletonRow
 import com.sonora.music.ui.components.SongActionsSheet
 import com.sonora.music.ui.components.SongRow
+import com.sonora.music.ui.components.CardSize
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -311,12 +312,12 @@ fun SearchScreen(
 
                 query.isNotBlank() -> items(suggestions, key = { "s_$it" }) { s ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { submit(s) }.padding(start = 20.dp, end = 4.dp),
+                        Modifier.fillMaxWidth().heightIn(min = CardSize.PlainRow).clickable { submit(s) }.padding(start = 20.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(16.dp))
-                        Text(s, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         IconButton(onClick = { vm.onQuery("$s ") }) {
                             Icon(Icons.Rounded.NorthWest, "Fill", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -333,12 +334,12 @@ fun SearchScreen(
                         }
                         items(history, key = { "h_$it" }) { term ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { submit(term) }.padding(start = 20.dp, end = 4.dp),
+                                Modifier.fillMaxWidth().heightIn(min = CardSize.PlainRow).clickable { submit(term) }.padding(start = 20.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.width(16.dp))
-                                Text(term, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 12.dp), maxLines = 1)
+                                Text(term, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 IconButton(onClick = { vm.removeHistory(term) }) {
                                     Icon(Icons.Rounded.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -420,7 +421,7 @@ private fun GenreTile(genre: Genre, modifier: Modifier, onClick: () -> Unit) {
         modifier
             .pressScale(interaction)
             .height(96.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(CardSize.Tile))
             .background(Brush.linearGradient(listOf(genre.color, genre.color.copy(alpha = 0.55f))))
             .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
     ) {
@@ -429,6 +430,8 @@ private fun GenreTile(genre: Genre, modifier: Modifier, onClick: () -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(12.dp),
         )
         Icon(

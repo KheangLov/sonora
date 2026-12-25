@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -345,7 +347,7 @@ private fun RecentGrid(songs: List<Song>, player: PlayerState, onPlay: (Song) ->
                     val current = player.current?.id == s.id
                     val interaction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.weight(1f).pressScale(interaction, 0.96f).height(56.dp).clip(RoundedCornerShape(10.dp))
+                        Modifier.weight(1f).pressScale(interaction, 0.96f).height(CardSize.ListArt).clip(RoundedCornerShape(CardSize.Tile))
                             .background(
                                 if (current) lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primary, 0.14f)
                                 else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -358,9 +360,9 @@ private fun RecentGrid(songs: List<Song>, player: PlayerState, onPlay: (Song) ->
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Artwork(s.thumbnail, Modifier.size(56.dp), 0.dp, 160)
+                        Artwork(s.thumbnail, Modifier.size(CardSize.ListArt), 0.dp, 168)
                         Text(
-                            s.title,
+                            s.title.ifBlank { "Untitled" },
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -383,23 +385,23 @@ private fun QuickPicks(section: HomeSection, player: PlayerState, onPlay: (Song)
     SectionHeader(section.title, section.subtitle)
     LazyHorizontalGrid(
         rows = GridCells.Fixed(4),
-        modifier = Modifier.fillMaxWidth().height((4 * 64).dp),
+        modifier = Modifier.fillMaxWidth().height(CardSize.ListRow * 4),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
         items(section.songs.size, key = { section.songs[it].id }) { i ->
             val s = section.songs[i]
             val current = player.current?.id == s.id
             Row(
-                Modifier.width(312.dp).height(64.dp).clip(RoundedCornerShape(8.dp))
+                Modifier.width(312.dp).height(CardSize.ListRow).clip(RoundedCornerShape(CardSize.ListCorner))
                     .combinedClickable(onClick = { onPlay(s) }, onLongClick = { onMore(s) })
                     .padding(start = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(48.dp)) {
-                    Artwork(s.thumbnail, Modifier.fillMaxSize(), 6.dp, 150)
+                Box(Modifier.size(CardSize.ListArt)) {
+                    Artwork(s.thumbnail, Modifier.fillMaxSize(), CardSize.ListCorner, 168)
                     if (current) {
                         Box(
-                            Modifier.matchParentSize().clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.5f)),
+                            Modifier.matchParentSize().clip(RoundedCornerShape(CardSize.ListCorner)).background(Color.Black.copy(alpha = 0.5f)),
                             contentAlignment = Alignment.Center,
                         ) { PlayingBars(player.isPlaying, Modifier.size(16.dp)) }
                     }
@@ -407,14 +409,15 @@ private fun QuickPicks(section: HomeSection, player: PlayerState, onPlay: (Song)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        s.title,
+                        s.title.ifBlank { "Untitled" },
                         style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        s.artist,
+                        s.artist.ifBlank { "Unknown artist" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -440,7 +443,8 @@ private fun SongCarousel(
     SectionHeader(section.title, section.subtitle)
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(CardSize.Spacing),
+        verticalAlignment = Alignment.Top,
     ) {
         items(section.collections, key = { "c_" + it.id }) { c ->
             CollectionCard(c, onClick = { onOpenRemote(c) })
@@ -463,8 +467,8 @@ private fun HomeSkeleton() {
         Box(Modifier.padding(start = 16.dp, top = 28.dp, bottom = 12.dp).width(160.dp).height(22.dp).shimmer(4.dp))
         repeat(4) { SkeletonRow() }
         Box(Modifier.padding(start = 16.dp, top = 28.dp, bottom = 12.dp).width(140.dp).height(22.dp).shimmer(4.dp))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            repeat(3) { Box(Modifier.size(148.dp).shimmer(10.dp)) }
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(CardSize.Spacing)) {
+            repeat(3) { SkeletonCard() }
         }
     }
 }
@@ -476,65 +480,47 @@ private fun CollectionCard(c: YtCollection, onClick: () -> Unit) {
         return
     }
     val isArtist = c.id.startsWith("UC")
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        Modifier.width(148.dp).pressScale(interaction).clip(RoundedCornerShape(10.dp))
-            .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
-        horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        Artwork(c.thumbnail, Modifier.size(148.dp), if (isArtist) 74.dp else 10.dp, 420)
-        Spacer(Modifier.height(8.dp))
-        Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(
-            c.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    MediaCard(
+        title = c.title,
+        subtitle = c.subtitle.ifBlank { if (isArtist) "Artist" else if (c.isQueue) "Mix" else "Playlist" },
+        artworkUrl = c.thumbnail,
+        onClick = onClick,
+        circle = isArtist,
+        placeholder = if (isArtist) Icons.Rounded.Person else Icons.AutoMirrored.Rounded.QueueMusic,
+    )
 }
 
-/** A Sonora mix: the name sits on the cover over a color wash taken from the artwork. */
+/**
+ * A Sonora mix: same size and text as every other card, with a color wash from the artwork and a
+ * small "Mix" badge on the cover so it still stands out.
+ */
 @Composable
 private fun MixCard(c: YtCollection, onClick: () -> Unit) {
     val accent by rememberArtworkColor(c.thumbnail.ifBlank { null }, MaterialTheme.colorScheme.primary)
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        Modifier.width(148.dp).pressScale(interaction).clip(RoundedCornerShape(12.dp))
-            .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+    MediaCard(
+        title = c.title,
+        subtitle = c.subtitle.ifBlank { "Made for you" },
+        artworkUrl = c.thumbnail,
+        onClick = onClick,
     ) {
-        Box(Modifier.size(148.dp).clip(RoundedCornerShape(12.dp))) {
-            Artwork(c.thumbnail, Modifier.fillMaxSize(), 12.dp, 420)
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.45f to accent.copy(alpha = 0.15f),
-                        1f to lerp(accent, Color.Black, 0.35f).copy(alpha = 0.92f),
-                    )
+        Box(
+            Modifier.matchParentSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.6f to accent.copy(alpha = 0.12f),
+                    1f to lerp(accent, Color.Black, 0.35f).copy(alpha = 0.55f),
                 )
             )
-            Box(
-                Modifier.align(Alignment.TopStart).padding(8.dp).size(6.dp, 22.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(accent)
-            )
-            Text(
-                c.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            c.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
+        Row(
+            Modifier.align(Alignment.TopStart).padding(8.dp)
+                .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f))
+                .padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(4.dp, 12.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+            Spacer(Modifier.width(5.dp))
+            Text("Mix", style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1)
+        }
     }
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonora.music.AppGraph
 import com.sonora.music.ui.components.Artwork
+import com.sonora.music.ui.components.SettingsRow
 import com.sonora.music.ui.components.pressScale
 import com.sonora.music.ui.components.rememberEntranceTracker
 import com.sonora.music.ui.components.riseIn
@@ -115,9 +116,9 @@ fun AppearanceScreen(bottomPadding: Dp, onBack: () -> Unit) {
         item(key = "surface_title") { SectionTitle("Background", "How dark the app is behind everything") }
         item(key = "surface") {
             val colors = resolveThemeColors(settings.palette)
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SurfaceStyle.entries.forEach { style ->
-                    SurfaceCard(style, colors, settings.surface == style, Modifier.weight(1f)) {
+                    SurfaceCard(style, colors, settings.surface == style, Modifier.weight(1f).fillMaxHeight()) {
                         pick { it.copy(surface = style) }
                     }
                 }
@@ -126,13 +127,13 @@ fun AppearanceScreen(bottomPadding: Dp, onBack: () -> Unit) {
 
         item(key = "player_title") { SectionTitle("Now Playing", "The look of the full-screen player") }
         item(key = "player") {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlayerStyle.entries.forEach { style ->
                     OptionCard(
                         title = style.label,
                         subtitle = style.blurb,
                         selected = settings.player == style,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         art = { PlayerStyleArt(style) },
                     ) { pick { it.copy(player = style) } }
                 }
@@ -442,11 +443,18 @@ private fun OptionCard(
     ) {
         art()
         Spacer(Modifier.height(8.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, color = if (selected) primary else MaterialTheme.colorScheme.onSurface)
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) primary else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             subtitle,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            minLines = 2,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
@@ -466,6 +474,7 @@ private fun MotionRow(level: MotionLevel, selected: Boolean, onClick: () -> Unit
         Modifier
             .pressScale(interaction, 0.97f)
             .fillMaxWidth()
+            .heightIn(min = com.sonora.music.ui.components.CardSize.SettingRow)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
@@ -473,8 +482,8 @@ private fun MotionRow(level: MotionLevel, selected: Boolean, onClick: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(level.label, style = MaterialTheme.typography.titleSmall, color = if (selected) primary else MaterialTheme.colorScheme.onSurface)
-            Text(level.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(level.label, style = MaterialTheme.typography.titleSmall, color = if (selected) primary else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(level.blurb, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier.size(22.dp).clip(CircleShape)
@@ -501,15 +510,7 @@ private fun MotionRow(level: MotionLevel, selected: Boolean, onClick: () -> Unit
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
+    SettingsRow(title, subtitle, enabled = enabled, onClick = { onChange(!checked) }) {
         Switch(
             checked = checked && enabled,
             onCheckedChange = onChange,

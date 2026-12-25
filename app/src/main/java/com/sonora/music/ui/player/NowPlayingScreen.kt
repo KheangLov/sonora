@@ -53,6 +53,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
@@ -473,7 +474,9 @@ private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
     // Drag a song by its handle to move it in the queue.
     var dragFrom by remember { mutableStateOf<Int?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
-    val rowPx = with(LocalDensity.current) { 66.dp.toPx() }
+    // Starts at the standard row height; follows the real height if large text makes rows taller.
+    val defaultRowPx = with(LocalDensity.current) { com.sonora.music.ui.components.CardSize.ListRow.toPx() }
+    var rowPx by remember { mutableFloatStateOf(defaultRowPx) }
     val queueSize by rememberUpdatedState(state.queue.size)
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         val upcoming = (state.queue.size - state.index - 1).coerceAtLeast(0)
@@ -500,6 +503,7 @@ private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
                     s,
                     onClick = { conn.skipTo(i) },
                     modifier = Modifier
+                        .onSizeChanged { if (it.height > 0 && i == state.index) rowPx = it.height.toFloat() }
                         .zIndex(if (dragged) 1f else 0f)
                         .graphicsLayer { translationY = if (dragged) dragDy else 0f }
                         .background(if (dragged) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent),
