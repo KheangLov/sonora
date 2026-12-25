@@ -14,14 +14,12 @@ import com.sonora.music.data.offline.Connectivity
 import com.sonora.music.data.offline.OfflineIndex
 import com.sonora.music.data.offline.OfflinePrefs
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The player's offline smarts:
@@ -30,7 +28,7 @@ import kotlinx.coroutines.withContext
  *  - offline, skips songs that aren't saved instead of stopping with an error
  *  - offline, keeps the music going with your saved songs when the queue runs out
  *  - picks up again by itself when the internet comes back
- * Everything here runs on the player's (main) thread unless it hops to [Dispatchers.IO].
+ * Everything here runs on the player's (main) thread unless it hops to a background thread.
  */
 object OfflinePlayback {
     private const val FINISH_AFTER_MS = 30_000L
@@ -144,11 +142,11 @@ object OfflinePlayback {
     private fun skipToSaved(player: Player): Boolean {
         val timeline = player.currentTimeline
         if (timeline.isEmpty) return false
-        val repeat = if (player.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+        val mode = if (player.repeatMode == Player.REPEAT_MODE_OFF) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
         val start = player.currentMediaItemIndex
         var index = start
         repeat(timeline.windowCount) {
-            index = timeline.getNextWindowIndex(index, repeat, player.shuffleModeEnabled)
+            index = timeline.getNextWindowIndex(index, mode, player.shuffleModeEnabled)
             if (index == C.INDEX_UNSET || index == start) return false
             if (OfflineIndex.isAvailable(player.getMediaItemAt(index).mediaId)) {
                 player.seekToDefaultPosition(index)
