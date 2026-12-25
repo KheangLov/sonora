@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import com.sonora.music.playback.fx.AudioFx
 import com.sonora.music.ui.components.Artwork
@@ -327,7 +328,7 @@ private fun Modifier.fractionSize(fraction: Float): Modifier = this.then(
 )
 
 private fun Modifier.layoutFraction(fraction: Float): Modifier =
-    androidx.compose.ui.layout.layout { measurable, constraints ->
+    this.layout { measurable, constraints ->
         val side = (min(constraints.maxWidth, constraints.maxHeight) * fraction).toInt().coerceAtLeast(0)
         val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
         layout(side, side) { placeable.place(0, 0) }

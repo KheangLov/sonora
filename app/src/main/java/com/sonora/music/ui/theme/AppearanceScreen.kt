@@ -1,14 +1,11 @@
 package com.sonora.music.ui.theme
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -313,18 +310,23 @@ private fun PaletteCard(
                 PaletteOrb(colors, Modifier.size(46.dp))
             }
             // Check badge pops in on the selected theme.
-            Box(Modifier.align(Alignment.BottomEnd)) {
-                AnimatedVisibility(
-                    visible = selected,
-                    enter = scaleIn(motion.spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) + fadeIn(motion.tween(120)),
-                    exit = scaleOut(motion.tween(140)) + fadeOut(motion.tween(140)),
-                ) {
-                    Box(
-                        Modifier.size(20.dp).clip(CircleShape).background(colors.accent)
-                            .border(2.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Rounded.Check, null, tint = onColor(colors.accent), modifier = Modifier.size(13.dp)) }
-                }
+            val badge by animateFloatAsState(
+                if (selected) 1f else 0f,
+                motion.spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+                label = "checkBadge",
+            )
+            if (selected || badge > 0.01f) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd)
+                        .graphicsLayer {
+                            scaleX = badge
+                            scaleY = badge
+                            alpha = badge.coerceIn(0f, 1f)
+                        }
+                        .size(20.dp).clip(CircleShape).background(colors.accent)
+                        .border(2.dp, MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.Check, null, tint = onColor(colors.accent), modifier = Modifier.size(13.dp)) }
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -479,11 +481,20 @@ private fun MotionRow(level: MotionLevel, selected: Boolean, onClick: () -> Unit
                 .border(2.dp, if (selected) primary else MaterialTheme.colorScheme.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedVisibility(
-                visible = selected,
-                enter = scaleIn(motion.spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)),
-                exit = scaleOut(motion.tween(120)),
-            ) { Box(Modifier.size(11.dp).clip(CircleShape).background(primary)) }
+            val dot by animateFloatAsState(
+                if (selected) 1f else 0f,
+                motion.spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
+                label = "radioDot",
+            )
+            Box(
+                Modifier.size(11.dp)
+                    .graphicsLayer {
+                        scaleX = dot
+                        scaleY = dot
+                    }
+                    .clip(CircleShape)
+                    .background(primary)
+            )
         }
     }
 }
