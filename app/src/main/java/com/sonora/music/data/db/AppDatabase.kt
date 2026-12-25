@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [SongEntity::class, PlaylistEntity::class, PlaylistSongEntity::class, SearchEntity::class, LyricsEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,6 +40,13 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE songs ADD COLUMN skipCount INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE songs ADD COLUMN lastSkippedAt INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE songs ADD COLUMN completeCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** v4: marks downloads Sonora made on its own, so it can tidy them up later. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN autoSaved INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -151,8 +158,48 @@ interface SongDao {
     @Query("UPDATE songs SET downloadState = 3, downloadProgress = 100, localPath = :path, downloadedAt = :ts WHERE id = :id")
     suspend fun setDownloaded(id: String, path: String, ts: Long)
 
-    @Query("UPDATE songs SET downloadState = 0, downloadProgress = 0, localPath = NULL WHERE id = :id")
+    @Query("UPDATE songs SET downloadState = 0, downloadProgress = 0, localPath = NULL, autoSaved = 0 WHERE id = :id")
     suspend fun clearDownload(id: String)
+
+    // ---- Offline
+
+    @Query("UPDATE songs SET autoSaved = :auto WHERE id = :id")
+    suspend fun setAutoSaved(id: String, auto: Boolean)
+
+    @Query("SELECT id FROM songs WHERE downloadState = 3")
+    fun observeDownloadedIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM songs WHERE liked = 1 AND disliked = 0")
+    fun observeLikedIds(): Flow<List<String>>
+
+    @Query("SELECT id FROM songs WHERE liked = 1 AND disliked = 0 ORDER BY likedAt DESC")
+    suspend fun likedIds(): List<String>
+
+    /** At most 999 ids per call (SQLite's limit); callers chunk. */
+    @Query("SELECT * FROM songs WHERE id IN (:ids)")
+    suspend fun getMany(ids: List<String>): List<SongEntity>
+
+    @Query("SELECT * FROM songs WHERE autoSaved = 1 AND downloadState != 0")
+    suspend fun autoSavedDownloads(): List<SongEntity>
+
+    /** Automatic downloads by state (to show "12 waiting for Wi-Fi"). */
+    @Query("SELECT downloadState FROM songs WHERE autoSaved = 1 AND downloadState != 0")
+    fun observeAutoSavedStates(): Flow<List<Int>>
+
+    /** Songs that might be saved offline: downloaded, played, liked or in a playlist. */
+    @Query(
+        """SELECT * FROM songs WHERE disliked = 0 AND (downloadState = 3 OR lastPlayedAt > 0 OR liked = 1
+              OR id IN (SELECT songId FROM playlist_songs))
+           ORDER BY lastPlayedAt DESC, likedAt DESC"""
+    )
+    fun observeOfflineCandidates(): Flow<List<SongEntity>>
+
+    @Query(
+        """SELECT * FROM songs WHERE disliked = 0 AND (downloadState = 3 OR lastPlayedAt > 0 OR liked = 1
+              OR id IN (SELECT songId FROM playlist_songs))
+           ORDER BY lastPlayedAt DESC, likedAt DESC"""
+    )
+    suspend fun offlineCandidates(): List<SongEntity>
 }
 
 @Dao
@@ -190,6 +237,12 @@ interface PlaylistDao {
 
     @Query("SELECT * FROM playlists ORDER BY createdAt")
     suspend fun allPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT songId FROM playlist_songs WHERE playlistId = :id ORDER BY addedAt")
+    suspend fun songIds(id: Long): List<String>
+
+    @Query("SELECT songId FROM playlist_songs WHERE playlistId IN (:ids)")
+    fun observeSongIdsIn(ids: List<Long>): Flow<List<String>>
 
     @Query("SELECT * FROM playlist_songs")
     suspend fun allPlaylistSongs(): List<PlaylistSongEntity>

@@ -7,9 +7,9 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.ContentMetadataMutations
 import com.sonora.music.AppGraph
 import com.sonora.music.data.db.DL_DONE
+import com.sonora.music.data.offline.StreamMeta
 import java.io.File
 import java.io.IOException
 import kotlin.math.min
@@ -60,11 +60,8 @@ class YtDataSource(
             } catch (e: Exception) {
                 throw IOException("Couldn't resolve stream for $id", e)
             }
-            if (audio.contentLength > 0) {
-                val mutations = ContentMetadataMutations()
-                ContentMetadataMutations.setContentLength(mutations, audio.contentLength)
-                cache.applyContentMetadataMutations(id, mutations)
-            }
+            // Records length + format; drops bytes of a different stream so they're never mixed.
+            StreamMeta.prepare(cache, id, audio, isPlayer = true)
             url = audio.url
             total = audio.contentLength
         }

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Download
@@ -73,6 +74,7 @@ fun CollectionScreen(
             "downloads" -> dao.observeDownloads()
             "history" -> dao.observeHistory(300)
             "disliked" -> dao.observeDisliked()
+            "offline" -> com.sonora.music.data.offline.OfflineIndex.observeSavedSongs()
             else -> playlistDao.observeSongs(playlistId)
         }
     }
@@ -100,6 +102,7 @@ fun CollectionScreen(
         "downloads" -> Triple("Downloads", Icons.Rounded.DownloadForOffline, DownloadsGradient)
         "history" -> Triple("Recently played", Icons.Rounded.History, HistoryGradient)
         "disliked" -> Triple("Disliked songs", Icons.Rounded.ThumbDown, DislikedGradient)
+        "offline" -> Triple("Available offline", Icons.Rounded.OfflinePin, DownloadsGradient)
         else -> Triple(playlist?.name ?: "Playlist", Icons.Rounded.LibraryMusic, listOf(Color(0xFF2B2B33), Color(0xFF4A4A57)))
     }
     val totalMs = songs.sumOf { it.durationSec } * 1000
@@ -139,7 +142,7 @@ fun CollectionScreen(
                         "history" -> IconButton(onClick = { confirmClearHistory = true }, enabled = songs.isNotEmpty()) {
                             Icon(Icons.Rounded.DeleteSweep, "Clear history")
                         }
-                        "downloads" -> Unit
+                        "downloads", "offline" -> Unit
                         "disliked" -> IconButton(onClick = { confirmRestoreAll = true }, enabled = songs.isNotEmpty()) {
                             Icon(Icons.Rounded.SettingsBackupRestore, "Restore all")
                         }
@@ -165,10 +168,12 @@ fun CollectionScreen(
                         "downloads" -> "No downloads yet"
                         "history" -> "Nothing played yet"
                         "disliked" -> "No disliked songs"
+                        "offline" -> "Nothing saved yet"
                         else -> "This playlist is empty"
                     },
                     message = when (kind) {
                         "downloads" -> "Tap the download icon on any song to keep it for offline listening."
+                        "offline" -> "Songs you play, like or download are saved here automatically and play without internet."
                         "disliked" -> "Songs you dislike are hidden everywhere and listed here, so you can bring them back."
                         else -> "Long-press any song for more options."
                     },
@@ -176,10 +181,21 @@ fun CollectionScreen(
             }
         }
 
+        if (kind == "liked" || kind == "playlist") {
+            item(key = "keep_offline") {
+                com.sonora.music.ui.offline.KeepOfflineRow(kind, playlistId, remember(entities) { entities.map { it.id } })
+            }
+        }
+
         itemsIndexed(entities, key = { _, e -> e.id }) { i, e ->
             val song = songs.getOrNull(i)?.takeIf { it.id == e.id } ?: e.toSong()
             val status = when (e.downloadState) {
-                DL_QUEUED -> "Waiting to download…"
+                DL_QUEUED -> when {
+                    // Automatic downloads wait quietly in other lists (they may wait for Wi-Fi).
+                    e.autoSaved && kind != "downloads" -> null
+                    e.autoSaved && com.sonora.music.data.offline.OfflinePrefs.current.wifiOnly -> "Waiting for Wi-Fi…"
+                    else -> "Waiting to download…"
+                }
                 DL_RUNNING -> "Downloading ${e.downloadProgress}%"
                 DL_FAILED -> if (kind == "downloads") "Download failed — tap ⋮ to retry" else null
                 else -> null
