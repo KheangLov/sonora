@@ -12,8 +12,9 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 - **Made for you.** Home has mixes Sonora builds from your listening: Your Mix, a mix for each favourite artist, Discover (artists you haven't played yet) and On Repeat. A mix only shows up if it has at least 8 songs, and YouTube Music mixes that turn out empty are removed from Home.
 - Background playback with a lock-screen and notification player. Works with Bluetooth, headset buttons and Android Auto via Media3 MediaSession.
 - Shuffle, repeat one/all, queue editing (jump to or remove a track), play next, add to queue
-- Sleep timer (minutes, or "end of this song"), sharing
-- Queue: jump to or remove a song, or clear everything after the current one
+- Sleep timer (minutes, or "end of this song") that fades the music out instead of cutting it off, sharing
+- Queue: jump to, remove or drag a song to a new spot, or clear everything after the current one
+- Skip silence (Equalizer → Effects) trims long silent intros, outros and gaps
 - **Lyrics.** Time-synced lyrics (from LRCLIB) that follow the song: the current line is highlighted and you can tap any line to jump there. Falls back to YouTube Music's lyrics, and results are cached for offline use.
 - **Dislike.** Hide a song everywhere (search, home, radio, Liked, playlists). If it's playing, it's skipped. Library → Disliked songs lists everything you've hidden, and you can undo one or restore them all.
 - **Content filter.** Thai / Thailand content is blocked everywhere: Thai-script titles, Thai keywords, Thai labels and artists. It applies to search queries, suggestions, results, the home feed, radio/autoplay and YouTube Music lists. The rules live in `data/filter/ContentFilter.kt`.
@@ -25,12 +26,17 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 - Everything you stream is also cached on disk (768 MB LRU), so a song you've played all the way through replays instantly and offline
 - Artwork is cached (300 MB) so your library looks right offline too
 - Liked Songs, playlists and history are stored locally in Room. They work offline and need no account.
+- **Backup and restore.** Library → Back up library saves likes, dislikes, listening history and playlists to a file; Restore merges a file back in (nothing is deleted).
+
+**Updates**
+- **Update available** shows in the app when a newer build is out (Library → Sonora shows the version and checks on tap). It downloads the APK and opens Android's installer; it installs over the app you have and keeps your library. Needs the release key set up (see Signing).
 
 **UI and UX**
 - Dark theme with a lime accent, bold type and 2025–26 style
 - The full-screen player picks up the artwork's color with an animated gradient
 - The artwork grows slightly while playing and shrinks when paused. Swipe it left or right to skip.
-- Drag the player down to dismiss it. Swipe the mini player to skip.
+- Drag the player down to dismiss it. Swipe the mini player sideways to skip, or up to open the player.
+- Back always does the expected thing: closes the player or equalizer first, then clears a search or a mood, then goes back a screen
 - The mini player has a live progress line
 - Animated equalizer bars mark the song that's playing in every list
 - Shimmer placeholders while loading, empty and offline states that tell you what to do, and edge-to-edge layout
