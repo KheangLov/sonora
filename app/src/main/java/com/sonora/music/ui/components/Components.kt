@@ -124,8 +124,10 @@ fun SongRow(
     onMore: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    // Saved-for-offline marks; offline, songs that aren't saved fade out.
+    val offline = com.sonora.music.ui.offline.songOffline(song.id, downloaded)
     Row(
-        modifier
+        com.sonora.music.ui.offline.offlineDim(modifier, offline.unavailable)
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onMore)
             .padding(start = 16.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
@@ -151,7 +153,7 @@ fun SongRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (downloaded) {
+                if (offline.downloaded) {
                     Icon(
                         Icons.Rounded.DownloadForOffline,
                         contentDescription = "Downloaded",
@@ -159,6 +161,8 @@ fun SongRow(
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(Modifier.width(4.dp))
+                } else if (offline.cached) {
+                    com.sonora.music.ui.offline.SavedMark()
                 }
                 val sub = status ?: listOfNotNull(
                     song.artist.ifBlank { null },

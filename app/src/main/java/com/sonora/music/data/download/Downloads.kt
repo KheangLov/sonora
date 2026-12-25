@@ -16,6 +16,13 @@ import com.sonora.music.data.db.DL_FAILED
 import com.sonora.music.data.db.DL_QUEUED
 import com.sonora.music.data.db.DL_RUNNING
 import com.sonora.music.data.model.Song
+import com.sonora.music.data.offline.OfflineIndex
+import com.sonora.music.data.offline.OfflinePrefs
+import com.sonora.music.data.offline.StreamMeta
+import androidx.media3.common.C
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,22 +37,84 @@ object Downloads {
 
     fun dir(context: Context) = File(context.filesDir, "downloads").apply { mkdirs() }
 
-    fun download(context: Context, song: Song) {
+    /**
+     * Downloads [song] for offline play. [auto] = Sonora decided (liked, most played, a playlist
+     * kept offline): those follow the Wi-Fi / charging choices and may be tidied up later.
+     * A song already saved while playing is copied from there, with no internet needed.
+     */
+    fun download(context: Context, song: Song, auto: Boolean = false, replace: Boolean = false) {
         val appContext = context.applicationContext
         AppGraph.scope.launch {
             AppGraph.library.ensure(song)
             val dao = AppGraph.db.songDao()
-            if (dao.get(song.id)?.downloadState == DL_DONE) return@launch
+            val existing = dao.get(song.id)
+            if (!auto && existing?.autoSaved == true) dao.setAutoSaved(song.id, false) // yours now
+            if (existing?.downloadState == DL_DONE) return@launch
+            val inFlight = existing?.downloadState == DL_QUEUED || existing?.downloadState == DL_RUNNING
+            if (auto && inFlight && !replace) return@launch
+
+            if (copyFromCache(appContext, song.id)) {
+                if (auto) dao.setAutoSaved(song.id, true)
+                return@launch
+            }
+
+            val settings = OfflinePrefs.current
+            val constraints = Constraints.Builder().apply {
+                if (auto) {
+                    setRequiredNetworkType(if (settings.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                    setRequiresCharging(settings.chargingOnly)
+                    setRequiresStorageNotLow(true)
+                } else {
+                    setRequiredNetworkType(NetworkType.CONNECTED)
+                }
+            }.build()
             dao.setDownloadState(song.id, DL_QUEUED, 0)
+            if (auto) dao.setAutoSaved(song.id, true)
             val request = OneTimeWorkRequestBuilder<DownloadWorker>()
                 .setInputData(workDataOf(KEY_ID to song.id))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
                 .addTag("download")
+                .apply { if (auto) addTag("auto_download") }
                 .build()
-            WorkManager.getInstance(appContext)
-                .enqueueUniqueWork("download_${song.id}", ExistingWorkPolicy.KEEP, request)
+            // A download you start yourself replaces a waiting automatic one (which may be
+            // waiting for Wi-Fi), so it starts right away.
+            val policy = if (replace || (!auto && existing?.downloadState == DL_QUEUED)) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            WorkManager.getInstance(appContext).enqueueUniqueWork("download_${song.id}", policy, request)
         }
+    }
+
+    /** Turns a song fully saved while playing into a download, without the internet. */
+    private suspend fun copyFromCache(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!OfflineIndex.isFullyCached(id)) return@runCatching false
+            val cache = AppGraph.playerCache
+            val length = ContentMetadata.getContentLength(cache.getContentMetadata(id))
+            val ext = StreamMeta.extension(cache, id) ?: return@runCatching false
+            val dir = dir(context)
+            val part = File(dir, "$id.cache.part")
+            val out = File(dir, "$id.$ext")
+            val source = CacheDataSource(cache, null) // cache only: never touches the network
+            try {
+                source.open(DataSpec.Builder().setUri("cache://song/$id").setKey(id).setPosition(0).setLength(length).build())
+                FileOutputStream(part).use { fos ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = source.read(buffer, 0, buffer.size)
+                        if (n == C.RESULT_END_OF_INPUT) break
+                        fos.write(buffer, 0, n)
+                    }
+                }
+            } finally {
+                source.close()
+            }
+            if (part.length() != length || !part.renameTo(out)) {
+                part.delete()
+                return@runCatching false
+            }
+            AppGraph.db.songDao().setDownloaded(id, out.absolutePath, System.currentTimeMillis())
+            true
+        }.getOrDefault(false)
     }
 
     fun downloadAll(context: Context, songs: List<Song>) = songs.forEach { download(context, it) }
@@ -57,6 +126,7 @@ object Downloads {
             val dao = AppGraph.db.songDao()
             dao.get(id)?.localPath?.let { File(it).delete() }
             File(dir(appContext), "$id.part").delete()
+            File(dir(appContext), "$id.cache.part").delete()
             dao.clearDownload(id)
         }
     }

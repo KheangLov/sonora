@@ -97,6 +97,9 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        // Saves songs for offline play as you listen, and keeps music going when offline.
+        OfflinePlayback.attach(this, player, scope)
+
         // Restore the last session (paused) so the app opens right where you left off.
         QueueStore.load(this)?.let { saved ->
             player.setMediaItems(saved.songs.map { it.toMediaItem() }, saved.index, saved.positionMs)

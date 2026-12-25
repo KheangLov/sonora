@@ -9,6 +9,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.ui.platform.LocalContext
 import com.sonora.music.data.backup.LibraryBackup
 import com.sonora.music.data.update.AppUpdater
@@ -124,6 +125,7 @@ fun LibraryScreen(
     val appContext = context.applicationContext
     val update by AppUpdater.state.collectAsStateWithLifecycle()
     var restoreAsk by remember { mutableStateOf<Uri?>(null) }
+    var offlineSettings by remember { mutableStateOf(false) }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch(Dispatchers.Main) {
             runCatching { LibraryBackup.export(appContext, uri) }
@@ -273,6 +275,21 @@ fun LibraryScreen(
                 }
             }
         }
+        item(key = "offline_storage") {
+            SettingRow(Icons.Rounded.OfflinePin, "Offline & storage", com.sonora.music.ui.offline.offlineSettingsSubtitle()) {
+                offlineSettings = true
+            }
+        }
+    }
+
+    if (offlineSettings) {
+        com.sonora.music.ui.offline.OfflineSettingsDialog(
+            onDismiss = { offlineSettings = false },
+            onOpenSaved = {
+                offlineSettings = false
+                onOpenCollection("offline")
+            },
+        )
     }
 
     restoreAsk?.let { uri ->
@@ -376,7 +393,11 @@ private fun PlaylistRow(p: PlaylistWithCount, onClick: () -> Unit, onRename: () 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(p.playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Playlist • ${songsLabel(p.songCount)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val kept = p.playlist.id in com.sonora.music.data.offline.OfflinePrefs.settings.collectAsStateWithLifecycle().value.keptPlaylists
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (kept) com.sonora.music.ui.offline.SavedMark()
+                Text("Playlist • ${songsLabel(p.songCount)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) {
