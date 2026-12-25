@@ -2,6 +2,7 @@
 
 package com.sonora.music.ui.components
 
+import com.sonora.music.data.model.songsLabel
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -65,11 +66,11 @@ fun SongActionsSheet(
         // Scrolls, so every action (Share is last) stays reachable on small screens and in landscape.
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(song.thumbnail, Modifier.size(56.dp), 6.dp, 200)
+                Artwork(song.thumbnail, Modifier.size(CardSize.ListArt), CardSize.ListCorner, 200)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    Text(song.artist.ifBlank { "Unknown artist" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -140,12 +141,12 @@ fun SongActionsSheet(
 @Composable
 private fun SheetAction(icon: ImageVector, label: String, tint: Color? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().heightIn(min = CardSize.PlainRow).clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = tint ?: MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.width(20.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -173,7 +174,7 @@ fun AddToPlaylistDialog(song: Song, onDone: () -> Unit) {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     item {
                         Row(
-                            Modifier.fillMaxWidth().clip6().clickable { creating = true }.padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().heightIn(min = CardSize.PlainRow + 4.dp).clip6().clickable { creating = true }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
@@ -190,14 +191,14 @@ fun AddToPlaylistDialog(song: Song, onDone: () -> Unit) {
                                 AppGraph.scope.launch { AppGraph.library.addToPlaylist(p.playlist.id, song) }
                                 context.toast("Added to ${p.playlist.name}")
                                 onDone()
-                            }.padding(vertical = 8.dp),
+                            }.heightIn(min = CardSize.PlainRow + 4.dp).padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Artwork(p.cover, Modifier.size(44.dp), 6.dp, 140)
                             Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text(p.playlist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                                Text("${p.songCount} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f)) {
+                                Text(p.playlist.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(songsLabel(p.songCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
                     }

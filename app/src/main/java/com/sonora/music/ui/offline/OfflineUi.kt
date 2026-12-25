@@ -54,6 +54,8 @@ import com.sonora.music.data.offline.OfflinePrefs
 import com.sonora.music.data.offline.OfflineSettings
 import com.sonora.music.data.offline.limitLabel
 import com.sonora.music.ui.components.EmptyState
+import com.sonora.music.ui.components.CardSize
+import com.sonora.music.ui.components.SettingsRow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -182,7 +184,8 @@ fun OfflineBanner(onOpenSaved: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .heightIn(min = CardSize.PlainRow)
+                .clip(RoundedCornerShape(CardSize.Tile))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClick = onOpenSaved)
                 .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -191,11 +194,13 @@ fun OfflineBanner(onOpenSaved: () -> Unit, modifier: Modifier = Modifier) {
             Icon(Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("You're offline", style = MaterialTheme.typography.titleSmall)
+                Text("You're offline", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
                     "${songsLabel(status.savedCount)} saved on your phone",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (status.savedCount > 0) {
@@ -223,22 +228,14 @@ fun KeepOfflineRow(kind: String, playlistId: Long, songIds: List<String>, modifi
         settings.wifiOnly && !net.unmetered -> "$ready of ${songIds.size} ready · the rest download on Wi-Fi"
         else -> "$ready of ${songIds.size} ready · downloading the rest"
     }
-    Row(
-        modifier.fillMaxWidth()
-            .clickable { toggleKept(kind, playlistId, !kept) }
-            .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    SettingsRow(
+        title = "Keep offline",
+        subtitle = subtitle,
+        modifier = modifier,
+        icon = Icons.Rounded.OfflinePin,
+        iconTint = if (kept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        onClick = { toggleKept(kind, playlistId, !kept) },
     ) {
-        Icon(
-            Icons.Rounded.OfflinePin,
-            null,
-            tint = if (kept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Keep offline", style = MaterialTheme.typography.titleSmall)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         Switch(checked = kept, onCheckedChange = { toggleKept(kind, playlistId, it) })
     }
 }
@@ -485,37 +482,14 @@ private fun SwitchRow(
     enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(enabled = enabled) { onChange(!checked) }
-            .alpha(if (enabled) 1f else 0.5f)
-            .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
+    SettingsRow(title, subtitle, icon = icon, enabled = enabled, onClick = { onChange(!checked) }) {
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
 @Composable
 private fun SettingAction(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    SettingsRow(title, subtitle, icon = icon, onClick = onClick)
 }
 
 private fun bytesLabel(bytes: Long): String {
