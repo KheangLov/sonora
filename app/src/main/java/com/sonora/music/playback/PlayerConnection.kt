@@ -99,11 +99,16 @@ class PlayerConnection(private val context: Context) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             errorStreak = 0
-            if (_sleepAtEndOfSong.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+            // AUTO = the next song started by itself; REPEAT = the same song started over (Repeat one).
+            if (_sleepAtEndOfSong.value &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+            ) {
                 _sleepAtEndOfSong.value = false
+                sleepJob?.cancel()
                 controller?.run {
                     pause()
                     seekTo(0L)
+                    volume = 1f
                 }
                 _messages.tryEmit("Sleep timer: paused at the end of the song")
             }
@@ -118,7 +123,11 @@ class PlayerConnection(private val context: Context) {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             // The queue ran out before the song ended: nothing left for the timer to do.
-            if (playbackState == Player.STATE_ENDED) _sleepAtEndOfSong.value = false
+            if (playbackState == Player.STATE_ENDED && _sleepAtEndOfSong.value) {
+                _sleepAtEndOfSong.value = false
+                sleepJob?.cancel()
+                controller?.volume = 1f
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -257,26 +266,51 @@ class PlayerConnection(private val context: Context) {
 
     fun position(): Long = controller?.currentPosition ?: 0L
 
+    /** Pause when the current song ends, fading out over its last seconds. */
     fun setSleepTimerEndOfSong() {
-        sleepJob?.cancel()
-        _sleepAt.value = null
+        cancelSleep()
         _sleepAtEndOfSong.value = true
+        sleepJob = scope.launch {
+            while (_sleepAtEndOfSong.value) {
+                val c = controller
+                if (c != null && c.isPlaying && c.duration > 0 && c.duration != C.TIME_UNSET) {
+                    val left = c.duration - c.currentPosition
+                    c.volume = if (left < END_FADE_MS) (left.toFloat() / END_FADE_MS).coerceIn(0.05f, 1f) else 1f
+                }
+                delay(250)
+            }
+        }
     }
 
+    /** Pause after [minutes], fading out gently over the last [FADE_MS] instead of a hard stop. */
     fun setSleepTimer(minutes: Int) {
-        sleepJob?.cancel()
-        _sleepAtEndOfSong.value = false
-        if (minutes <= 0) {
-            _sleepAt.value = null
-            return
-        }
+        cancelSleep()
+        if (minutes <= 0) return
         val delayMs = minutes * 60_000L
         _sleepAt.value = System.currentTimeMillis() + delayMs
         sleepJob = scope.launch {
-            delay(delayMs)
-            controller?.pause()
-            _sleepAt.value = null
+            try {
+                delay((delayMs - FADE_MS).coerceAtLeast(0))
+                val steps = 40
+                for (i in 1..steps) {
+                    controller?.volume = 1f - i.toFloat() / steps
+                    delay(FADE_MS / steps)
+                }
+                controller?.pause()
+                _sleepAt.value = null
+                _messages.tryEmit("Sleep timer: music paused")
+            } finally {
+                controller?.volume = 1f
+            }
         }
+    }
+
+    private fun cancelSleep() {
+        sleepJob?.cancel()
+        sleepJob = null
+        _sleepAt.value = null
+        _sleepAtEndOfSong.value = false
+        controller?.volume = 1f
     }
 
     // ------------------------------------------------------------ autoplay
@@ -307,6 +341,11 @@ class PlayerConnection(private val context: Context) {
                 extending = false
             }
         }
+    }
+
+    private companion object {
+        const val FADE_MS = 30_000L
+        const val END_FADE_MS = 6_000L
     }
 
     private fun isOffline(): Boolean {

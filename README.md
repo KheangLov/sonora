@@ -60,6 +60,37 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 
 > Debug builds of Compose apps are slow by design. **Judge performance on the release APK.**
 
+## Signing: install updates without uninstalling
+
+Android only installs a new APK over the old app when both are signed with the same key. CI used
+to sign each build with a fresh debug key, so every update needed an uninstall (and wiped your
+library). Now CI signs with one release key kept in two GitHub Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `SIGNING_KEYSTORE_BASE64` | your keystore file, base64-encoded |
+| `SIGNING_PASSWORD` | its password (store and key) |
+| `SIGNING_KEY_ALIAS` | optional, defaults to `sonora` |
+
+One-time setup on a computer with Java and the [GitHub CLI](https://cli.github.com):
+
+```sh
+keytool -genkeypair -v -keystore sonora-release.jks -alias sonora \
+  -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Sonora"
+gh secret set SIGNING_KEYSTORE_BASE64 -R KheangLov/sonora < <(base64 < sonora-release.jks | tr -d '\n')
+gh secret set SIGNING_PASSWORD -R KheangLov/sonora   # paste the same password when asked
+```
+
+Keep `sonora-release.jks` and its password somewhere safe (a password manager). Never commit it.
+If the key is ever lost, the next build needs one more uninstall.
+
+Without the secrets the build still works, signed with a throwaway debug key (the run's summary
+says so). Locally, put `storeFile`, `storePassword` (and optionally `keyAlias`, `keyPassword`)
+in a git-ignored `keystore.properties` to sign with the same key.
+
+Every CI build also gets a higher `versionCode` (100 + the run number), and each signed build of
+`main` is published as a GitHub Release, which the app's **Update available** check installs from.
+
 ## Architecture
 
 ```

@@ -2,7 +2,17 @@
 
 package com.sonora.music.ui.library
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.ui.platform.LocalContext
+import com.sonora.music.data.backup.LibraryBackup
+import com.sonora.music.data.update.AppUpdater
+import com.sonora.music.ui.components.toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -108,6 +118,22 @@ fun LibraryScreen(
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PlaylistWithCount?>(null) }
     var deleting by remember { mutableStateOf<PlaylistWithCount?>(null) }
+    val context = LocalContext.current
+    // Outlives this screen, so a restore isn't cut off if you switch tabs.
+    val scope = remember { AppGraph.scope }
+    val appContext = context.applicationContext
+    val update by AppUpdater.state.collectAsStateWithLifecycle()
+    var restoreAsk by remember { mutableStateOf<Uri?>(null) }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch(Dispatchers.Main) {
+            runCatching { LibraryBackup.export(appContext, uri) }
+                .onSuccess { appContext.toast("Backed up ${songsLabel(it.songs)} and ${it.playlists} playlists") }
+                .onFailure { appContext.toast("Backup failed: ${it.message}") }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) restoreAsk = uri
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item(key = "header") {
@@ -205,8 +231,69 @@ fun LibraryScreen(
                 )
             }
         }
+        item(key = "data_header") {
+            Text(
+                "Your data & app",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 8.dp),
+            )
+        }
+        item(key = "backup") {
+            SettingRow(Icons.Rounded.Backup, "Back up library", "Save likes, playlists and history to a file") {
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                backupLauncher.launch("sonora-backup-$day.json")
+            }
+        }
+        item(key = "restore") {
+            SettingRow(Icons.Rounded.Restore, "Restore from backup", "Add a backup file's likes and playlists back") {
+                restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*"))
+            }
+        }
+        item(key = "update") {
+            val subtitle = when (val u = update) {
+                AppUpdater.State.Checking -> "Checking for updates…"
+                is AppUpdater.State.Available -> "Sonora ${u.release.versionName} is available · tap to update"
+                is AppUpdater.State.Downloading -> "Downloading update… ${(u.progress * 100).toInt()}%"
+                is AppUpdater.State.Ready -> "Update downloaded · tap to install"
+                is AppUpdater.State.KeyMismatch -> "Update needs a one-time reinstall · tap for steps"
+                is AppUpdater.State.Failed -> u.message
+                AppUpdater.State.UpToDate -> "You have the newest version"
+                AppUpdater.State.Idle -> "Tap to check for updates"
+            }
+            SettingRow(Icons.Rounded.SystemUpdate, "Sonora ${AppUpdater.currentVersionName}", subtitle) {
+                when (val u = update) {
+                    is AppUpdater.State.Available -> AppUpdater.download(context, u.release)
+                    is AppUpdater.State.Ready -> AppUpdater.install(context, u.file)
+                    is AppUpdater.State.Downloading, AppUpdater.State.Checking -> AppUpdater.showDialog()
+                    is AppUpdater.State.KeyMismatch -> AppUpdater.showDialog()
+                    else -> {
+                        AppUpdater.showDialog()
+                        AppUpdater.checkNow(context)
+                    }
+                }
+            }
+        }
     }
 
+    restoreAsk?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { restoreAsk = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Restore this backup?") },
+            text = { Text("Its likes, playlists and history are added to what you have now. Nothing here is deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    restoreAsk = null
+                    scope.launch(Dispatchers.Main) {
+                        runCatching { LibraryBackup.restore(appContext, uri) }
+                            .onSuccess { appContext.toast("Restored ${it.liked} liked songs and ${it.playlists} playlists") }
+                            .onFailure { appContext.toast("Restore failed: ${it.message}") }
+                    }
+                }) { Text("Restore") }
+            },
+            dismissButton = { TextButton(onClick = { restoreAsk = null }) { Text("Cancel") } },
+        )
+    }
     if (creating) {
         NameDialog(
             title = "New playlist",
@@ -237,6 +324,24 @@ fun LibraryScreen(
             onConfirm = { name -> AppGraph.scope.launch { AppGraph.library.renamePlaylist(p.playlist.id, name) } },
             onDismiss = { renaming = null },
         )
+    }
+}
+
+@Composable
+private fun SettingRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

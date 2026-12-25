@@ -52,7 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import com.sonora.music.data.update.AppUpdater
+import com.sonora.music.ui.update.UpdateDialog
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -102,8 +105,20 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
             onPlayerRequestHandled()
         }
     }
-    BackHandler(enabled = expanded) { expanded = false }
-    BackHandler(enabled = showEq) { showEq = false }
+    // If the queue empties while the player is open, close it, so it doesn't pop open by
+    // itself (and swallow Back) the next time something plays.
+    val hasSong = state.current != null
+    var hadSong by remember { mutableStateOf(false) }
+    LaunchedEffect(hasSong) {
+        if (!hasSong && hadSong) {
+            expanded = false
+            showEq = false
+        }
+        hadSong = hasSong
+    }
+    // Back for the player and equalizer overlays is handled inside them (see below), so it is
+    // registered after the screens' own Back and wins over it.
+    LaunchedEffect(Unit) { AppUpdater.checkIfDue(context) }
 
     Box(Modifier.fillMaxSize().background(bg)) {
         Scaffold(
@@ -156,8 +171,8 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
                         onOpenRemote = { nav.openRemote(it) },
                     )
                 }
-                composable("login") {
-                    LoginScreen(bottom, onDone = { nav.popBackStack() })
+                composable("login") { entry ->
+                    LoginScreen(bottom, onDone = { nav.popFrom(entry) })
                 }
                 composable(
                     "remote?id={id}&q={q}&t={t}&s={s}&th={th}",
@@ -173,7 +188,7 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
                         subtitle = a?.getString("s").orEmpty(),
                         thumbnail = a?.getString("th").orEmpty(),
                     )
-                    RemoteCollectionScreen(collection, bottom, onBack = { nav.popBackStack() })
+                    RemoteCollectionScreen(collection, bottom, onBack = { nav.popFrom(entry) })
                 }
                 composable(
                     "collection/{kind}?id={id}",
@@ -186,7 +201,7 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
                         kind = entry.arguments?.getString("kind") ?: "liked",
                         playlistId = entry.arguments?.getLong("id") ?: -1L,
                         bottomPadding = bottom,
-                        onBack = { nav.popBackStack() },
+                        onBack = { nav.popFrom(entry) },
                     )
                 }
             }
@@ -197,6 +212,9 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
             enter = slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
         ) {
+            // Registered when the player opens, so it beats the screens' Back underneath
+            // (before, Back on a playlist screen closed the playlist behind the open player).
+            OverlayBackHandler(enabled = expanded && !showEq) { expanded = false }
             NowPlayingScreen(onCollapse = { expanded = false }, onOpenEqualizer = { showEq = true })
         }
 
@@ -205,9 +223,35 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
             enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
             exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
         ) {
+            OverlayBackHandler(enabled = showEq) { showEq = false }
             EqualizerScreen(onClose = { showEq = false })
         }
+
+        UpdateDialog()
     }
+}
+
+/**
+ * Back for a full-screen overlay. Android asks the newest Back handler first, so this one is
+ * added a frame after the overlay appears: that puts it after the screens' own handlers (even
+ * when the app reopens with the player already showing) and Back always closes the overlay.
+ */
+@Composable
+private fun OverlayBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        armed = true
+    }
+    if (armed) BackHandler(enabled = enabled, onBack = onBack)
+}
+
+/**
+ * Goes back from [entry], once. A second tap on a back arrow while the screen fades out used to
+ * pop the Home screen too, leaving a blank page where Back did nothing.
+ */
+private fun NavHostController.popFrom(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id == entry.id && previousBackStackEntry != null) popBackStack()
 }
 
 private fun NavHostController.openRemote(c: YtCollection) {

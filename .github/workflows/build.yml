@@ -25,12 +25,42 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Sign every build with the same release key, so a new APK installs over the old app
+      # (no uninstall, your library stays). Without the secrets the build falls back to a
+      # throwaway debug key, and that APK only installs after uninstalling. See README, "Signing".
+      - name: Set up release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/sonora-release.jks"
+            {
+              echo "SONORA_KEYSTORE_FILE=$RUNNER_TEMP/sonora-release.jks"
+              echo "SONORA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "SONORA_KEY_ALIAS=${KEY_ALIAS:-sonora}"
+              echo "SIGNED=true"
+            } >> "$GITHUB_ENV"
+            echo "Release key found: this APK installs over the previous one." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::No release key (SIGNING_KEYSTORE_BASE64 / SIGNING_PASSWORD secrets). This APK is signed with a throwaway debug key and will not install over an existing Sonora."
+            echo "No release key set up: this APK needs the old app uninstalled first." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build release APK
         id: build
         run: |
           chmod +x gradlew
           set -o pipefail
           ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log
+
+      - name: Show signing certificate
+        if: success()
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk | grep -E "DN|SHA-256" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: success()
@@ -54,6 +84,24 @@ jobs:
           git add -A
           git commit -q -m "Build output for ${{ github.sha }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" build-output
+
+      # The app's "Update available" check reads the newest GitHub Release of this repo.
+      # Only builds of main that carry the release key are published, so an update always
+      # installs over the app you have. Keeps the newest 5.
+      - name: Publish update for the in-app updater
+        if: success() && env.SIGNED == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          cp app/build/outputs/apk/release/*.apk "Sonora-1.1.$N.apk"
+          gh release create "build-$N" "Sonora-1.1.$N.apk" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Sonora 1.1.$N" --latest \
+            --notes "$(git log -1 --pretty=%s ${{ github.sha }})"
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^build-' | sort -t- -k2 -n -r | tail -n +6 \
+            | xargs -r -I{} gh release delete {} --repo "${{ github.repository }}" --yes --cleanup-tag
 
       # Live check against YouTube: search, resolve an audio stream, download its first bytes.
       # Skipped (not failed) when YouTube bot-checks the CI server, so a failure here means

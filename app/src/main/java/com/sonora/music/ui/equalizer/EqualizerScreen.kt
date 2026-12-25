@@ -433,6 +433,12 @@ private fun EffectsTab(s: FxSettings) {
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             FxPill("Mono", { AudioFx.update { it.copy(mono = !it.mono) } }, Modifier.width(96.dp), active = s.mono)
+            FxPill(
+                "Skip silence",
+                { AudioFx.update { it.copy(skipSilence = !it.skipSilence) } },
+                Modifier.width(120.dp),
+                active = s.skipSilence,
+            )
             FxPill("Reset", AudioFx::resetEffects, Modifier.width(96.dp), outlined = true)
         }
 

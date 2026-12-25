@@ -2,6 +2,7 @@
 
 package com.sonora.music.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -171,6 +172,8 @@ fun HomeScreen(
     }
     val visibleMoodSongs = remember(moodSongs, disliked) { moodSongs?.let(ContentFilter::filterSongs) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    // Back closes a mood you picked before it leaves the app.
+    BackHandler(enabled = mood != null) { vm.selectMood(null) }
 
     Box(Modifier.fillMaxSize()) {
         // Ambient accent glow behind the header
