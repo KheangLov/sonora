@@ -151,7 +151,8 @@ class TasteProfile private constructor(
             score += ln(1.0 + s.playCount) * (0.6 + 0.9 * decay(s.lastPlayedAt, 30.0))
             score += min(s.completeCount, 12) * 0.25
             score -= s.skipCount * 0.9 * (0.4 + 0.6 * decay(s.lastSkippedAt, 30.0))
-            if (s.disliked) score -= 6.0
+            // One dislike pushes an artist down; a second one keeps them out of suggestions.
+            if (s.disliked) score -= 4.0
             return score
         }
 

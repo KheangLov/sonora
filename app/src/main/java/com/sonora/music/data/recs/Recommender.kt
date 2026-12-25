@@ -10,7 +10,6 @@ import com.sonora.music.data.youtube.YtCollection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -96,6 +95,7 @@ object TasteRanker {
             .filter { seenKeys.add(SearchRanker.dedupeKey(it.song)) }
             .toMutableList()
 
+        val artists = pool.associate { it.song.id to primaryArtist(it.song) }
         val picked = ArrayList<Song>(count)
         val perArtist = HashMap<String, Int>()
         var lastArtist: String? = null
@@ -103,7 +103,7 @@ object TasteRanker {
             var bestIndex = -1
             var bestValue = Double.NEGATIVE_INFINITY
             for (i in pool.indices) {
-                val artist = primaryArtist(pool[i].song)
+                val artist = artists.getValue(pool[i].song.id)
                 val already = perArtist[artist] ?: 0
                 if (already >= maxPerArtist) continue
                 val value = pool[i].score - 0.9 * already - (if (artist == lastArtist) 1.5 else 0.0)
@@ -114,7 +114,7 @@ object TasteRanker {
             }
             if (bestIndex < 0) break
             val chosen = pool.removeAt(bestIndex).song
-            val artist = primaryArtist(chosen)
+            val artist = artists.getValue(chosen.id)
             perArtist[artist] = (perArtist[artist] ?: 0) + 1
             lastArtist = artist
             picked += chosen
@@ -157,7 +157,7 @@ object Recommender {
         runCatching { AppGraph.youtube.radio(id) }.getOrDefault(emptyList())
 
     /** The next [count] songs to play after [seed], skipping anything already in [queue]. */
-    suspend fun upNext(seed: Song, queue: List<Song>, count: Int = 15): List<Song> = coroutineScope {
+    suspend fun upNext(seed: Song, queue: List<Song>, count: Int = 15): List<Song> = withContext(Dispatchers.Default) {
         val p = profile()
         val anchor = p.anchorFor(seed)
         val main = async { radio(seed.id) }
@@ -172,9 +172,9 @@ object Recommender {
     }
 
     /** Home's Quick picks: a blend of radios from what you've loved and played lately. Null until we know you. */
-    suspend fun quickPicks(count: Int = 20): List<Song>? = coroutineScope {
+    suspend fun quickPicks(count: Int = 20): List<Song>? = withContext(Dispatchers.Default) {
         val p = profile()
-        if (p.isEmpty) return@coroutineScope null
+        if (p.isEmpty) return@withContext null
         val seeds = seedsFrom(p, 4)
         val sources = seeds.mapIndexed { i, s -> async { SuggestionSource(radio(s.song.id), if (i == 0) 1.0 else 0.85) } }.awaitAll()
         val excludeIds = seeds.mapTo(HashSet()) { it.song.id }
@@ -211,10 +211,10 @@ object Recommender {
         built
     }
 
-    private suspend fun buildMixes(): List<LocalMix> = coroutineScope {
+    private suspend fun buildMixes(): List<LocalMix> = withContext(Dispatchers.Default) {
         val p = profile(force = true)
         val onRepeat = async { onRepeatMix() }
-        if (p.isEmpty) return@coroutineScope listOfNotNull(onRepeat.await())
+        if (p.isEmpty) return@withContext listOfNotNull(onRepeat.await())
 
         val yourSeeds = seedsFrom(p, 5)
         val artistSeeds = p.topArtists.take(6).mapNotNull { (key, _) ->
