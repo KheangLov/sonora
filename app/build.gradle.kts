@@ -26,6 +26,7 @@ val releaseStoreFile = signingValue("SONORA_KEYSTORE_FILE", "storeFile")?.let { 
 val releaseStorePassword = signingValue("SONORA_KEYSTORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingValue("SONORA_KEY_ALIAS", "keyAlias") ?: "sonora"
 val releaseKeyPassword = signingValue("SONORA_KEY_PASSWORD", "keyPassword") ?: releaseStorePassword
+val releaseStoreType = signingValue("SONORA_KEYSTORE_TYPE", "storeType")
 val hasReleaseKey = releaseStoreFile != null && releaseStorePassword != null
 
 android {
@@ -50,6 +51,7 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+                releaseStoreType?.let { storeType = it }
             }
         }
     }

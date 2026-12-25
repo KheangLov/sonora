@@ -70,7 +70,16 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 
 Android only installs a new APK over the old app when both are signed with the same key. CI used
 to sign each build with a fresh debug key, so every update needed an uninstall (and wiped your
-library). Now CI signs with one release key kept in two GitHub Actions secrets:
+library). Now CI signs every build with one release key.
+
+**Easiest, works from a phone:** add one GitHub Actions secret, `SIGNING_PASSPHRASE`, set to a long
+random password (20+ characters, from a password manager). Repo → Settings → Secrets and
+variables → Actions → New repository secret (in a phone browser, switch to the desktop site if
+Settings is hidden). CI builds the same key from it on every run
+(`.github/scripts/derive_signing_key.py`), so there's no keystore file to keep: just keep the
+passphrase. Anyone with the passphrase can sign builds as Sonora, so keep it private.
+
+**Or bring your own keystore** in two secrets:
 
 | Secret | Value |
 | --- | --- |
