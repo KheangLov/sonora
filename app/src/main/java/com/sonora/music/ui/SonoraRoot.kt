@@ -25,6 +25,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
 import com.sonora.music.quick.QuickAction
 import com.sonora.music.ui.player.SharedArt
 import com.sonora.music.ui.theme.AppearanceScreen
@@ -184,7 +185,7 @@ fun SonoraRoot(
     LaunchedEffect(Unit) { AppUpdater.checkIfDue(context) }
 
     // Screen transitions: tabs fade through each other, pushed screens slide in from the side.
-    val push = motion.ms(360)
+    val push = motion.ms(300)
     val fadeMs = motion.ms(220)
 
     SharedTransitionLayout(Modifier.fillMaxSize().background(bg)) {
@@ -214,7 +215,7 @@ fun SonoraRoot(
                                 state,
                                 onExpand = { expanded = true },
                                 modifier = Modifier.padding(bottom = 8.dp),
-                                shared = if (shareArt) SharedArt(this@SharedTransitionLayout, this) else null,
+                                shared = if (shareArt) remember(this) { SharedArt(this@SharedTransitionLayout, this) } else null,
                             )
                         }
                         BottomNav(nav)
@@ -227,7 +228,8 @@ fun SonoraRoot(
                     startDestination = "home",
                     enterTransition = {
                         if (initialState.isTab() && targetState.isTab()) {
-                            fadeIn(tween(fadeMs, delayMillis = fadeMs / 3)) + scaleIn(tween(fadeMs + 80, easing = EmphasizedDecelerate), initialScale = 0.97f)
+                            // A plain fade: scaling a whole screen of artwork costs more for little gain.
+                            fadeIn(tween(fadeMs, delayMillis = fadeMs / 3))
                         } else {
                             slideInHorizontally(tween(push, easing = Emphasized)) { it / 4 } + fadeIn(tween(push / 2))
                         }
@@ -315,7 +317,7 @@ fun SonoraRoot(
                 NowPlayingScreen(
                     onCollapse = { expanded = false },
                     onOpenEqualizer = { showEq = true },
-                    shared = if (shareArt) SharedArt(this@SharedTransitionLayout, this) else null,
+                    shared = if (shareArt) remember(this) { SharedArt(this@SharedTransitionLayout, this) } else null,
                 )
             }
 
@@ -376,7 +378,21 @@ private fun BottomNav(nav: NavHostController) {
     val haptics = LocalHapticFeedback.current
     val motion = LocalMotion.current
     val primary = MaterialTheme.colorScheme.primary
-    BoxWithConstraints(
+    val secondary = MaterialTheme.colorScheme.secondary
+    val pillBrush = remember(primary, secondary) {
+        Brush.horizontalGradient(listOf(primary, lerp(primary, secondary, 0.35f)))
+    }
+    // Width of the bar, read only in layout / draw: no BoxWithConstraints (which re-measures
+    // its content in a subcomposition every time the bar recomposes).
+    var barWidth by remember { mutableIntStateOf(0) }
+    // One pill that glides (with a little stretch) to the tab you pick. Its position is read in
+    // the layout phase, so the slide never recomposes the bar.
+    val pos by animateFloatAsState(
+        selectedIndex.toFloat(),
+        motion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "navPill",
+    )
+    Box(
         Modifier
             .fillMaxWidth()
             .height(64.dp)
@@ -384,33 +400,22 @@ private fun BottomNav(nav: NavHostController) {
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f))
             .border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape)
-            .padding(6.dp),
+            .padding(6.dp)
+            .onSizeChanged { barWidth = it.width },
     ) {
-        val slot = maxWidth / Tabs.size
-        // One pill that glides (with a little stretch) to the tab you pick. Its position is read
-        // in the layout phase, so the slide never recomposes the bar.
-        val x by animateDpAsState(
-            slot * selectedIndex,
-            motion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-            label = "navPill",
-        )
-        val stretch by animateFloatAsState(
-            selectedIndex.toFloat(),
-            motion.spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
-            label = "navStretch",
-        )
         Box(
             Modifier
-                .offset { IntOffset(x.roundToPx(), 0) }
-                .width(slot)
                 .fillMaxHeight()
+                .fillMaxWidth(1f / Tabs.size)
                 .graphicsLayer {
-                    // Wider while moving: the gap between where it is and where it's going.
-                    val lag = kotlin.math.abs(stretch - selectedIndex).coerceAtMost(1f)
+                    val slot = barWidth / Tabs.size.toFloat()
+                    translationX = slot * pos
+                    // Wider while moving: how far it still has to go.
+                    val lag = kotlin.math.abs(pos - selectedIndex).coerceAtMost(1f)
                     scaleX = 1f + lag * 0.18f
                 }
                 .clip(CircleShape)
-                .background(Brush.horizontalGradient(listOf(primary, lerp(primary, MaterialTheme.colorScheme.secondary, 0.35f))))
+                .background(pillBrush)
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Tabs.forEachIndexed { index, tab ->
