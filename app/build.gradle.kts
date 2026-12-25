@@ -106,5 +106,24 @@ dependencies {
 
     // YouTube extraction (same engine NewPipe uses). If YouTube breaks playback,
     // bump this to the newest tag at https://github.com/TeamNewPipe/NewPipeExtractor/releases
+    // Note: v0.27.2 and later are partly written in Kotlin 2.5, so bumping past v0.27.1
+    // also means moving this project's Kotlin plugin (and AGP/KSP to match) to 2.4 or newer.
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+
+    // Live YouTube smoke test (app/src/test); see the opt-in switch below.
+    testImplementation("junit:junit:4.13.2")
+}
+
+// The YouTube smoke test talks to the real YouTube, so it only runs when asked:
+//   ./gradlew :app:testDebugUnitTest -Psonora.smoke=true
+// The weekly "Build APK" run in GitHub Actions turns it on.
+tasks.withType<Test>().configureEach {
+    if (!project.hasProperty("sonora.smoke")) {
+        exclude("**/*SmokeTest*")
+    }
+    testLogging {
+        events("passed", "skipped", "failed")
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
