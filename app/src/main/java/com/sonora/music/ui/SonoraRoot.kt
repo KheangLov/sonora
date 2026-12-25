@@ -219,6 +219,13 @@ private fun NavHostController.openRemote(c: YtCollection) {
 private fun BottomNav(nav: NavHostController) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    // The tab you're "inside": the newest tab on the back stack. Keeps Home highlighted on a mix
+    // opened from Home, and Library highlighted on a playlist or the sign-in screen.
+    val activeTab = remember(entry) {
+        val stack = runCatching { nav.currentBackStack.value }.getOrDefault(emptyList())
+        stack.mapNotNull { it.destination.route }.lastOrNull { r -> Tabs.any { it.route == r } }
+            ?: Tabs.firstOrNull { it.route == route }?.route
+    }
     val haptics = LocalHapticFeedback.current
     Row(
         Modifier
@@ -232,7 +239,7 @@ private fun BottomNav(nav: NavHostController) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Tabs.forEach { tab ->
-            val selected = route == tab.route || (tab.route == "library" && route?.startsWith("collection") == true)
+            val selected = activeTab == tab.route
             Box(
                 Modifier
                     .weight(1f)
@@ -242,10 +249,15 @@ private fun BottomNav(nav: NavHostController) {
                         indication = null,
                     ) {
                         if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        nav.navigate(tab.route) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        if (selected && route != tab.route) {
+                            // Tapping the tab you're already in takes you back to its top screen.
+                            nav.popBackStack(tab.route, inclusive = false)
+                        } else {
+                            nav.navigate(tab.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center,

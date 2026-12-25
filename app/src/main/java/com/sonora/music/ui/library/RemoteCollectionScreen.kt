@@ -21,6 +21,7 @@ import com.sonora.music.AppGraph
 import com.sonora.music.data.download.Downloads
 import com.sonora.music.data.model.Song
 import com.sonora.music.data.model.formatDuration
+import com.sonora.music.data.model.songsLabel
 import com.sonora.music.data.youtube.YtCollection
 import com.sonora.music.ui.components.EmptyState
 import com.sonora.music.ui.components.SkeletonRow
@@ -29,9 +30,7 @@ import com.sonora.music.ui.components.SongRow
 import com.sonora.music.ui.components.rememberVisibleSongs
 import com.sonora.music.ui.components.toast
 import com.sonora.music.ui.player.rememberArtworkColor
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Any YouTube Music playlist / album / artist / mix, opened as a playable list. */
 @Composable
@@ -42,10 +41,13 @@ fun RemoteCollectionScreen(collection: YtCollection, bottomPadding: Dp, onBack: 
     var attempt by remember { mutableIntStateOf(0) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
 
+    var failed by remember { mutableStateOf(false) }
+    var saved by remember(collection.id) { mutableStateOf(false) }
     val songs by produceState<List<Song>?>(initialValue = null, collection.id, attempt) {
         value = null
-        value = runCatching { withContext(Dispatchers.IO) { AppGraph.ytMusic.collectionSongs(collection) } }
-            .getOrElse { emptyList() }
+        val result = runCatching { AppGraph.youtube.collectionSongs(collection, force = attempt > 0) }
+        failed = result.isFailure
+        value = result.getOrElse { emptyList() }
     }
     val accent by rememberArtworkColor(collection.thumbnail.ifBlank { null }, Color(0xFF5B3FFF))
     val list = rememberVisibleSongs(songs.orEmpty())
@@ -58,7 +60,7 @@ fun RemoteCollectionScreen(collection: YtCollection, bottomPadding: Dp, onBack: 
                 subtitle = when {
                     songs == null -> collection.subtitle
                     else -> buildString {
-                        append("${list.size} songs")
+                        append(songsLabel(list.size))
                         if (totalMs > 0) append(" • ${formatDuration(totalMs)}")
                     }
                 },
@@ -71,8 +73,9 @@ fun RemoteCollectionScreen(collection: YtCollection, bottomPadding: Dp, onBack: 
                 enabled = list.isNotEmpty(),
                 extraActions = {
                     IconButton(
-                        enabled = list.isNotEmpty(),
+                        enabled = list.isNotEmpty() && !saved,
                         onClick = {
+                            saved = true
                             AppGraph.scope.launch {
                                 val lib = AppGraph.library
                                 val id = lib.createPlaylist(collection.title)
@@ -85,7 +88,7 @@ fun RemoteCollectionScreen(collection: YtCollection, bottomPadding: Dp, onBack: 
                         enabled = list.isNotEmpty(),
                         onClick = {
                             Downloads.downloadAll(context, list)
-                            context.toast("Downloading ${list.size} songs")
+                            context.toast("Downloading ${songsLabel(list.size)}")
                         },
                     ) { Icon(Icons.Rounded.Download, "Download all") }
                 },
@@ -93,9 +96,19 @@ fun RemoteCollectionScreen(collection: YtCollection, bottomPadding: Dp, onBack: 
         }
         when {
             songs == null -> items(10) { SkeletonRow() }
-            list.isEmpty() -> item {
+            list.isEmpty() && failed -> item {
                 EmptyState(title = "Couldn't load this", message = "Check your connection, or sign in again from Library.") {
                     Button(onClick = { attempt++ }) { Text("Retry") }
+                }
+            }
+            list.isEmpty() -> item {
+                EmptyState(
+                    icon = Icons.Rounded.LibraryMusic,
+                    title = "Nothing to play here",
+                    message = "This list has no songs you can play right now. It may have been emptied, or everything in it is hidden.",
+                ) {
+                    Button(onClick = onBack) { Text("Go back") }
+                    OutlinedButton(onClick = { attempt++ }) { Text("Try again") }
                 }
             }
             else -> itemsIndexed(list, key = { _, s -> s.id }) { i, s ->

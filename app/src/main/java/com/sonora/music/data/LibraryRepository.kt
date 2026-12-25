@@ -6,6 +6,7 @@ import com.sonora.music.data.db.PlaylistSongEntity
 import com.sonora.music.data.db.SearchEntity
 import com.sonora.music.data.db.SongEntity
 import com.sonora.music.data.model.Song
+import com.sonora.music.data.recs.Recommender
 
 /** Everything the user owns locally: likes, history, playlists, searches. */
 class LibraryRepository(db: AppDatabase) {
@@ -30,11 +31,13 @@ class LibraryRepository(db: AppDatabase) {
     suspend fun setLiked(song: Song, liked: Boolean) {
         ensure(song)
         songs.setLiked(song.id, liked, now())
+        Recommender.invalidate()
     }
 
     suspend fun setDisliked(song: Song, disliked: Boolean) {
         ensure(song)
         songs.setDisliked(song.id, disliked, now())
+        Recommender.invalidate()
     }
 
     suspend fun createPlaylist(name: String): Long =

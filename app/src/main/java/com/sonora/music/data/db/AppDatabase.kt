@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [SongEntity::class, PlaylistEntity::class, PlaylistSongEntity::class, SearchEntity::class, LyricsEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +31,15 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS lyrics (id TEXT NOT NULL, synced TEXT, plain TEXT, " +
                         "source TEXT NOT NULL, fetchedAt INTEGER NOT NULL, PRIMARY KEY(id))"
                 )
+            }
+        }
+
+        /** v3: skip / finish counts, so suggestions learn what you actually listen to. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE songs ADD COLUMN skipCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE songs ADD COLUMN lastSkippedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE songs ADD COLUMN completeCount INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -102,6 +111,28 @@ interface SongDao {
     @Query("UPDATE songs SET lastPlayedAt = 0")
     suspend fun clearHistory()
 
+    @Query("UPDATE songs SET skipCount = skipCount + 1, lastSkippedAt = :ts WHERE id = :id")
+    suspend fun markSkipped(id: String, ts: Long)
+
+    @Query("UPDATE songs SET completeCount = completeCount + 1 WHERE id = :id")
+    suspend fun markCompleted(id: String)
+
+    /** Everything that tells us something about your taste. */
+    @Query(
+        """SELECT * FROM songs
+           WHERE liked = 1 OR disliked = 1 OR playCount > 0 OR skipCount > 0
+           ORDER BY lastPlayedAt DESC LIMIT 3000"""
+    )
+    suspend fun tasteSignals(): List<SongEntity>
+
+    /** Your most played songs since [since] ("On repeat"). */
+    @Query(
+        """SELECT * FROM songs
+           WHERE lastPlayedAt > :since AND playCount >= :minPlays AND disliked = 0
+           ORDER BY playCount DESC, lastPlayedAt DESC LIMIT :limit"""
+    )
+    suspend fun mostPlayedSince(since: Long, minPlays: Int, limit: Int): List<SongEntity>
+
     @Query("UPDATE songs SET downloadState = :state, downloadProgress = :progress WHERE id = :id")
     suspend fun setDownloadState(id: String, state: Int, progress: Int)
 
@@ -134,9 +165,10 @@ interface PlaylistDao {
 
     @Query(
         """SELECT p.*,
-           (SELECT COUNT(*) FROM playlist_songs ps WHERE ps.playlistId = p.id) AS songCount,
+           (SELECT COUNT(*) FROM playlist_songs ps JOIN songs s0 ON s0.id = ps.songId
+              WHERE ps.playlistId = p.id AND s0.disliked = 0) AS songCount,
            (SELECT s.thumbnail FROM playlist_songs ps2 JOIN songs s ON s.id = ps2.songId
-              WHERE ps2.playlistId = p.id ORDER BY ps2.addedAt LIMIT 1) AS cover
+              WHERE ps2.playlistId = p.id AND s.disliked = 0 ORDER BY ps2.addedAt LIMIT 1) AS cover
            FROM playlists p ORDER BY p.createdAt DESC"""
     )
     fun observeAll(): Flow<List<PlaylistWithCount>>

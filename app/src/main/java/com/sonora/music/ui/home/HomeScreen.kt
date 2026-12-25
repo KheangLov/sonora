@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.sonora.music.ui.player.rememberArtworkColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,7 +48,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import com.sonora.music.data.youtube.YtCollection
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import com.sonora.music.data.recs.LocalMix
+import com.sonora.music.data.recs.Recommender
 import java.util.Calendar
 
 data class Mood(val label: String, val query: String)
@@ -93,21 +98,50 @@ class HomeViewModel : ViewModel() {
         viewModelScope.launch {
             if (ui.value is HomeUi.Content) refreshing.value = true else ui.value = HomeUi.Loading
             val seed = lib.songs.lastPlayed()?.toSong()
-            val result = runCatching { repo.home(seed, force) }.getOrDefault(emptyList())
+            val feed = async { runCatching { repo.home(seed, force) }.getOrDefault(emptyList()) }
+            val mixes = async { runCatching { Recommender.madeForYou(force) }.getOrDefault(emptyList()) }
+            val feedList = feed.await()
+            val mixList = mixes.await()
+            val result = withMadeForYou(feedList, mixList)
             ui.value = when {
                 result.isNotEmpty() -> HomeUi.Content(result)
                 ui.value is HomeUi.Content -> ui.value
                 else -> HomeUi.Error
             }
             refreshing.value = false
+            if (force) mood.value?.let(::reloadMood)
+            // Mixes and playlists that turn out to be empty never stay on screen.
+            if (feedList.isNotEmpty()) {
+                val cleaned = runCatching { repo.withoutEmptyCollections(feedList) }.getOrDefault(feedList)
+                if (cleaned !== feedList) {
+                    val merged = withMadeForYou(cleaned, mixList)
+                    if (merged.isNotEmpty()) ui.value = HomeUi.Content(merged)
+                }
+            }
         }
+    }
+
+    /** Puts Sonora's own mixes right after Quick picks (or first, if there are none). */
+    private fun withMadeForYou(feed: List<HomeSection>, mixes: List<LocalMix>): List<HomeSection> {
+        if (mixes.isEmpty()) return feed
+        val section = HomeSection(
+            title = "Made for you",
+            subtitle = "Mixes from your listening",
+            songs = emptyList(),
+            collections = mixes.map { it.collection },
+        )
+        val at = if (feed.firstOrNull()?.title?.contains("pick", ignoreCase = true) == true) 1 else 0
+        return feed.toMutableList().apply { add(at.coerceAtMost(size), section) }
     }
 
     fun selectMood(selected: Mood?) {
         if (selected == mood.value) return
         mood.value = selected
         moodSongs.value = null
-        if (selected == null) return
+        if (selected != null) reloadMood(selected)
+    }
+
+    private fun reloadMood(selected: Mood) {
         viewModelScope.launch {
             val songs = runCatching { repo.search(selected.query) }.getOrDefault(emptyList())
             if (mood.value == selected) moodSongs.value = songs
@@ -408,6 +442,10 @@ private fun HomeSkeleton() {
 
 @Composable
 private fun CollectionCard(c: YtCollection, onClick: () -> Unit) {
+    if (c.id.startsWith(Recommender.MIX_PREFIX)) {
+        MixCard(c, onClick)
+        return
+    }
     val isArtist = c.id.startsWith("UC")
     Column(
         Modifier.width(148.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick),
@@ -416,6 +454,46 @@ private fun CollectionCard(c: YtCollection, onClick: () -> Unit) {
         Artwork(c.thumbnail, Modifier.size(148.dp), if (isArtist) 74.dp else 10.dp, 420)
         Spacer(Modifier.height(8.dp))
         Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            c.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A Sonora mix: the name sits on the cover over a color wash taken from the artwork. */
+@Composable
+private fun MixCard(c: YtCollection, onClick: () -> Unit) {
+    val accent by rememberArtworkColor(c.thumbnail.ifBlank { null }, MaterialTheme.colorScheme.primary)
+    Column(Modifier.width(148.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick)) {
+        Box(Modifier.size(148.dp).clip(RoundedCornerShape(12.dp))) {
+            Artwork(c.thumbnail, Modifier.fillMaxSize(), 12.dp, 420)
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to accent.copy(alpha = 0.15f),
+                        1f to lerp(accent, Color.Black, 0.35f).copy(alpha = 0.92f),
+                    )
+                )
+            )
+            Box(
+                Modifier.align(Alignment.TopStart).padding(8.dp).size(6.dp, 22.dp)
+                    .clip(RoundedCornerShape(3.dp)).background(accent)
+            )
+            Text(
+                c.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             c.subtitle,
             style = MaterialTheme.typography.bodySmall,

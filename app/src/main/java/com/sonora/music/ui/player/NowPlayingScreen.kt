@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,7 +44,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -72,12 +73,12 @@ import com.sonora.music.data.db.DL_QUEUED
 import com.sonora.music.data.db.DL_RUNNING
 import com.sonora.music.data.download.Downloads
 import com.sonora.music.data.model.formatDuration
+import com.sonora.music.data.model.songsLabel
 import com.sonora.music.playback.PlayerState
 import com.sonora.music.playback.fx.AudioFx
 import com.sonora.music.ui.components.Artwork
 import com.sonora.music.ui.components.SongActionsSheet
 import com.sonora.music.ui.components.SongRow
-import com.sonora.music.ui.components.shareSong
 import com.sonora.music.ui.components.toast
 import com.sonora.music.ui.theme.Background
 import kotlinx.coroutines.launch
@@ -89,6 +90,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
     val conn = AppGraph.player
     val state by conn.state.collectAsStateWithLifecycle()
     val sleepAt by conn.sleepAt.collectAsStateWithLifecycle()
+    val sleepAtEnd by conn.sleepAtEndOfSong.collectAsStateWithLifecycle()
     val fx by AudioFx.settings.collectAsStateWithLifecycle()
     val song = state.current ?: return
 
@@ -98,6 +100,16 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
     val position = rememberPlaybackPosition(state.isPlaying, song.id)
     val duration = state.durationMs.takeIf { it > 0 } ?: (song.durationSec * 1000)
     var scrub by remember { mutableStateOf<Float?>(null) }
+    // After a seek, show where you seeked to until playback catches up (no jump back to the old spot).
+    var pendingSeek by remember(song.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(pendingSeek) {
+        val target = pendingSeek ?: return@LaunchedEffect
+        val until = System.currentTimeMillis() + 2_000
+        while (System.currentTimeMillis() < until && kotlin.math.abs(position.value - target) > 1_500) {
+            kotlinx.coroutines.delay(100)
+        }
+        pendingSeek = null
+    }
     var showQueue by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -149,7 +161,8 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                         color = Color.White.copy(alpha = 0.7f),
                     )
                     Text(
-                        "${state.index + 1} of ${state.queue.size}",
+                        // With shuffle on, the queue's order isn't the play order, so a count would be wrong.
+                        if (state.shuffle) "Shuffle is on" else "${state.index + 1} of ${state.queue.size}",
                         style = MaterialTheme.typography.titleSmall,
                     )
                 }
@@ -245,12 +258,16 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
 
             // Seek bar + times
             SeekBar(
-                progress = { if (duration > 0) position.value.toFloat() / duration else 0f },
+                progress = { if (duration > 0) (pendingSeek ?: position.value).toFloat() / duration else 0f },
                 onScrub = { scrub = it },
-                onSeek = { conn.seekTo((it * duration).toLong()) },
+                onSeek = {
+                    val target = (it * duration).toLong()
+                    pendingSeek = target
+                    conn.seekTo(target)
+                },
             )
             Row(Modifier.fillMaxWidth()) {
-                val shown = scrub?.let { (it * duration).toLong() } ?: position.value
+                val shown = scrub?.let { (it * duration).toLong() } ?: pendingSeek ?: position.value
                 Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                 Spacer(Modifier.weight(1f))
                 Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
@@ -284,6 +301,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
             // Secondary actions
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                // Six buttons fit a 360 dp phone; Share lives in the ⋮ menu.
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -309,7 +327,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                 }
                 IconButton(onClick = {
                     conn.dislike(song)
-                    context.toast("Disliked — won't play again. Undo in Library")
+                    context.toast("Disliked. It won't play again. Undo in Library")
                 }) { Icon(Icons.Rounded.ThumbDownOffAlt, "Dislike") }
                 IconButton(onClick = { showLyrics = true }) {
                     Icon(Icons.Rounded.Lyrics, "Lyrics", tint = if (showLyrics) MaterialTheme.colorScheme.primary else Color.White)
@@ -318,7 +336,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                     Icon(
                         Icons.Rounded.Bedtime,
                         "Sleep timer",
-                        tint = if (sleepAt != null) MaterialTheme.colorScheme.primary else Color.White,
+                        tint = if (sleepAt != null || sleepAtEnd) MaterialTheme.colorScheme.primary else Color.White,
                     )
                 }
                 IconButton(onClick = onOpenEqualizer) {
@@ -328,7 +346,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                         tint = if (AudioFx.isActive(fx)) MaterialTheme.colorScheme.primary else Color.White,
                     )
                 }
-                IconButton(onClick = { context.shareSong(song) }) { Icon(Icons.Rounded.Share, "Share") }
                 IconButton(onClick = { showQueue = true }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue") }
             }
         }
@@ -337,7 +354,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
     if (showQueue) QueueSheet(state, onDismiss = { showQueue = false })
     if (showMenu) SongActionsSheet(song, onDismiss = { showMenu = false })
     if (showLyrics) LyricsSheet(song, duration, state.isPlaying, accent, onDismiss = { showLyrics = false })
-    if (showSleep) SleepTimerDialog(sleepAt, onDismiss = { showSleep = false })
+    if (showSleep) SleepTimerDialog(sleepAt, sleepAtEnd, onDismiss = { showSleep = false })
 }
 
 @Composable
@@ -392,11 +409,23 @@ private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
     val conn = AppGraph.player
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Text(
-            "Up next",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
-        )
+        val upcoming = (state.queue.size - state.index - 1).coerceAtLeast(0)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Up next", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (state.shuffle) "Shuffle is on" else songsLabel(upcoming),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (upcoming > 0) {
+                TextButton(onClick = { conn.clearUpNext() }) { Text("Clear") }
+            }
+        }
         LazyColumn(state = listState, modifier = Modifier.fillMaxHeight(0.75f)) {
             itemsIndexed(state.queue, key = { i, s -> "q_${i}_${s.id}" }) { i, s ->
                 SongRow(
@@ -419,7 +448,7 @@ private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SleepTimerDialog(sleepAt: Long?, onDismiss: () -> Unit) {
+private fun SleepTimerDialog(sleepAt: Long?, atEndOfSong: Boolean, onDismiss: () -> Unit) {
     val conn = AppGraph.player
     val options = listOf(5, 15, 30, 45, 60, 90)
     AlertDialog(
@@ -427,16 +456,30 @@ private fun SleepTimerDialog(sleepAt: Long?, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text("Sleep timer") },
         text = {
-            Column {
-                if (sleepAt != null) {
-                    val mins = ((sleepAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0) + 1
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val status = when {
+                    atEndOfSong -> "Music stops when this song ends"
+                    sleepAt != null -> {
+                        val mins = ((sleepAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0) + 1
+                        "Music stops in about $mins min"
+                    }
+                    else -> null
+                }
+                if (status != null) {
                     Text(
-                        "Music stops in about $mins min",
+                        status,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
+                Text(
+                    "End of this song",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable { conn.setSleepTimerEndOfSong(); onDismiss() }
+                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                )
                 options.forEach { m ->
                     Text(
                         "$m minutes",
@@ -449,7 +492,7 @@ private fun SleepTimerDialog(sleepAt: Long?, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (sleepAt != null) TextButton(onClick = { conn.setSleepTimer(0); onDismiss() }) { Text("Turn off") }
+            if (sleepAt != null || atEndOfSong) TextButton(onClick = { conn.setSleepTimer(0); onDismiss() }) { Text("Turn off") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )

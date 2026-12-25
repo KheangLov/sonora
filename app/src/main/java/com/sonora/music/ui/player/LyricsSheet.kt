@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -109,10 +110,16 @@ private fun SyncedLyrics(lyrics: Lyrics, songId: String, isPlaying: Boolean, acc
         derivedStateOf { lines.indexOfLast { it.timeMs <= position + 250 } }
     }
     val listState = rememberLazyListState()
+    // Only a finger on the list pauses auto-follow. (isScrollInProgress is also true during our own
+    // animated scrolls, which used to pause following for 2.5 s after every line.)
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
     var userScrolling by remember { mutableStateOf(false) }
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) userScrolling = true
-        else { kotlinx.coroutines.delay(2500); userScrolling = false }
+    LaunchedEffect(dragging, listState.isScrollInProgress) {
+        if (dragging) userScrolling = true
+        else if (userScrolling && !listState.isScrollInProgress) {
+            kotlinx.coroutines.delay(2500)
+            userScrolling = false
+        }
     }
     // Keep the current line a few lines down from the top, so upcoming lines stay visible.
     LaunchedEffect(current, userScrolling) {

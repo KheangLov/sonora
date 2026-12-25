@@ -8,10 +8,12 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 - Search YouTube Music songs, with live suggestions and recent searches
 - Home feed with Quick picks based on what you last played, plus Trending, Viral, Chill, Throwback and more. Pull to refresh.
 - Mood chips (Chill, Focus, Workout, Party, Sleep…) and a colorful "Browse all" genre grid
-- **Endless autoplay.** Tapping a song starts a radio of related tracks, and the queue tops itself up as it runs low.
+- **Endless autoplay that learns your taste.** Tapping a song starts a radio, and the queue tops itself up as it runs low. The next songs come from YouTube Music's own radio (music only, personalised when signed in) and are re-ranked on your phone by what you like, play, finish, skip and dislike, by the language you usually listen in, the versions you go for (remix, acoustic, slowed…) and your usual song length. The same artist never plays back to back, and songs you just heard wait their turn. The logic lives in `data/recs/`.
+- **Made for you.** Home has mixes Sonora builds from your listening: Your Mix, a mix for each favourite artist, Discover (artists you haven't played yet) and On Repeat. A mix only shows up if it has at least 8 songs, and YouTube Music mixes that turn out empty are removed from Home.
 - Background playback with a lock-screen and notification player. Works with Bluetooth, headset buttons and Android Auto via Media3 MediaSession.
 - Shuffle, repeat one/all, queue editing (jump to or remove a track), play next, add to queue
-- Sleep timer, sharing
+- Sleep timer (minutes, or "end of this song"), sharing
+- Queue: jump to or remove a song, or clear everything after the current one
 - **Lyrics.** Time-synced lyrics (from LRCLIB) that follow the song: the current line is highlighted and you can tap any line to jump there. Falls back to YouTube Music's lyrics, and results are cached for offline use.
 - **Dislike.** Hide a song everywhere (search, home, radio, Liked, playlists). If it's playing, it's skipped. Library → Disliked songs lists everything you've hidden, and you can undo one or restore them all.
 - **Content filter.** Thai / Thailand content is blocked everywhere: Thai-script titles, Thai keywords, Thai labels and artists. It applies to search queries, suggestions, results, the home feed, radio/autoplay and YouTube Music lists. The rules live in `data/filter/ContentFilter.kt`.
