@@ -36,6 +36,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import com.sonora.music.playback.fx.AudioFx
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.sonora.music.ui.components.Artwork
 import com.sonora.music.ui.theme.LocalMotion
 import kotlin.math.PI
@@ -64,11 +67,14 @@ class PlayerPulse {
 fun rememberPlayerPulse(running: Boolean, reactive: Boolean): PlayerPulse {
     val pulse = remember { PlayerPulse() }
     val motion = LocalMotion.current
-    val animate = running && motion.decorative
+    // Nothing runs while the app is in the background (screen off, another app on top).
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val visible = lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    val animate = running && motion.decorative && visible
     val listen = animate && reactive
     DisposableEffect(listen) {
-        AudioFx.meterActive = listen
-        onDispose { AudioFx.meterActive = false }
+        if (listen) AudioFx.meterActive = true
+        onDispose { if (listen) AudioFx.meterActive = false }
     }
     LaunchedEffect(animate, listen) {
         if (!animate) {
