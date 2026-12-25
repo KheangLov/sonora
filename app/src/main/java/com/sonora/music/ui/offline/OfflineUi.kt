@@ -31,6 +31,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,18 +63,57 @@ import kotlinx.coroutines.launch
 @Immutable
 data class SongOffline(val downloaded: Boolean, val cached: Boolean, val unavailable: Boolean)
 
+/**
+ * One app-wide copy of the offline status as Compose state, fed by a single collector. Rows read
+ * it through derivedStateOf, so a list doesn't start a collector per row while scrolling, and
+ * a row only recomposes when its own song's offline state changes (not every time any song in
+ * the library finishes saving).
+ */
+private object OfflineStatusMirror {
+    private var started = false
+    private val state = mutableStateOf(OfflineIndex.Status())
+
+    fun get(): State<OfflineIndex.Status> {
+        if (!started) {
+            started = true
+            state.value = OfflineIndex.status.value
+            AppGraph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                OfflineIndex.status.collect { state.value = it }
+            }
+        }
+        return state
+    }
+}
+
 /** Downloaded / saved-while-playing state of a song, and whether it can't play right now (offline). */
 @Composable
 fun songOffline(id: String, downloaded: Boolean): SongOffline {
-    val status by OfflineIndex.status.collectAsState()
-    val d = downloaded || id in status.downloaded
-    val c = id in status.cached
-    return SongOffline(downloaded = d, cached = c, unavailable = !status.online && !d && !c)
+    val status = remember { OfflineStatusMirror.get() }
+    val result by remember(id, downloaded) {
+        derivedStateOf {
+            val s = status.value
+            val d = downloaded || id in s.downloaded
+            val c = id in s.cached
+            SongOffline(downloaded = d, cached = c, unavailable = !s.online && !d && !c)
+        }
+    }
+    return result
 }
 
-/** Fades rows that can't play while offline. A plain function so callers need no import. */
+/**
+ * Fades rows that can't play while offline. A plain function so callers need no import.
+ * ModulateAlpha fades each drawing directly instead of rendering the row to an offscreen
+ * buffer first, which keeps scrolling a dimmed list smooth.
+ */
 fun offlineDim(modifier: Modifier, unavailable: Boolean): Modifier =
-    if (unavailable) modifier.alpha(0.38f) else modifier
+    if (unavailable) {
+        modifier.graphicsLayer {
+            alpha = 0.38f
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+    } else {
+        modifier
+    }
 
 /** Small mark for a song saved while playing (plays offline, may be removed to free space). */
 @Composable
