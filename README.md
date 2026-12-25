@@ -23,7 +23,10 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 **Offline**
 - **Download any song.** It is saved to private app storage and plays with no connection.
 - "Download all" for Liked Songs and playlists
-- Everything you stream is also cached on disk (768 MB LRU), so a song you've played all the way through replays instantly and offline
+- **Saved automatically.** Songs you play are kept on the phone, so replays need no internet. A song you hear for 30 seconds is saved in full even if you skip it, and on Wi-Fi the next two songs in the queue are saved ahead.
+- **Automatic downloads** for liked songs, your 50 most played songs and any playlist you mark "Keep offline". Wi-Fi only (default) and "only while charging" options. Automatic downloads you no longer need (a song you unliked) are removed; songs you downloaded yourself never are. A song already saved while playing becomes a download instantly, with no internet.
+- **Smart storage.** Pick how much space songs saved while playing may use (512 MB to 8 GB, default 2 GB). When it's full, copies of downloaded songs go first, then half-saved songs, then the ones you haven't played longest; liked songs go last.
+- **Offline mode.** Songs that play offline carry a mark; offline, the rest fade out. Home offers your saved songs, Library → Offline & storage → See all lists them, the player skips songs that aren't saved and keeps going with saved ones when the queue ends, and it picks up again when the internet is back.
 - Artwork is cached (300 MB) so your library looks right offline too
 - Liked Songs, playlists and history are stored locally in Room. They work offline and need no account.
 - **Backup and restore.** Library → Back up library saves likes, dislikes, listening history and playlists to a file; Restore merges a file back in (nothing is deleted).
