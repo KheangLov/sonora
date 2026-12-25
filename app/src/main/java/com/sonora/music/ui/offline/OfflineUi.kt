@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.OfflinePin
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Wifi
@@ -309,7 +309,7 @@ private fun OfflineSettingsContent(onBack: () -> Unit, onOpenSaved: () -> Unit) 
             }
         }
         item(key = "pre_save") {
-            SwitchRow(Icons.Rounded.QueueMusic, "Save what's up next", "On Wi-Fi, the next 2 songs in your queue are saved ahead, so a lost signal doesn't stop the music.", s.preSaveUpNext, enabled = s.saveWhilePlaying) { v ->
+            SwitchRow(Icons.AutoMirrored.Rounded.QueueMusic, "Save what's up next", "On Wi-Fi, the next 2 songs in your queue are saved ahead, so a lost signal doesn't stop the music.", s.preSaveUpNext, enabled = s.saveWhilePlaying) { v ->
                 OfflinePrefs.update { it.copy(preSaveUpNext = v) }
             }
         }

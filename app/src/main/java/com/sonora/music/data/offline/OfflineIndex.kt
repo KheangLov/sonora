@@ -63,7 +63,7 @@ object OfflineIndex {
         val songs = AppGraph.db.songDao()
         val playlists = AppGraph.db.playlistDao()
         scope.launch {
-            songs.observeDownloadedIds().collect { ids ->
+            songs.observeDownloadedIds().distinctUntilChanged().collect { ids ->
                 val set = ids.toHashSet()
                 downloadedIds = set
                 downloaded.value = set
@@ -72,7 +72,7 @@ object OfflineIndex {
         scope.launch {
             val kept = OfflinePrefs.settings.map { it.keptPlaylists }.distinctUntilChanged()
                 .flatMapLatest { ids -> if (ids.isEmpty()) flowOf(emptyList()) else playlists.observeSongIdsIn(ids.toList()) }
-            combine(songs.observeLikedIds(), kept) { liked, inKept -> (liked + inKept).toHashSet() }
+            combine(songs.observeLikedIds().distinctUntilChanged(), kept.distinctUntilChanged()) { liked, inKept -> (liked + inKept).toHashSet() }
                 .collect { protectedIds = it }
         }
         scope.launch {

@@ -172,7 +172,12 @@ fun CollectionScreen(
         itemsIndexed(entities, key = { _, e -> e.id }) { i, e ->
             val song = songs.getOrNull(i)?.takeIf { it.id == e.id } ?: e.toSong()
             val status = when (e.downloadState) {
-                DL_QUEUED -> "Waiting to download…"
+                DL_QUEUED -> when {
+                    // Automatic downloads wait quietly in other lists (they may wait for Wi-Fi).
+                    e.autoSaved && kind != "downloads" -> null
+                    e.autoSaved && com.sonora.music.data.offline.OfflinePrefs.current.wifiOnly -> "Waiting for Wi-Fi…"
+                    else -> "Waiting to download…"
+                }
                 DL_RUNNING -> "Downloading ${e.downloadProgress}%"
                 DL_FAILED -> if (kind == "downloads") "Download failed — tap ⋮ to retry" else null
                 else -> null
