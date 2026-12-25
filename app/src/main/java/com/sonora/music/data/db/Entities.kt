@@ -38,6 +38,8 @@ data class SongEntity(
     @ColumnInfo(defaultValue = "0") val lastSkippedAt: Long = 0,
     /** Times this song played to the end. */
     @ColumnInfo(defaultValue = "0") val completeCount: Int = 0,
+    /** Downloaded automatically (liked, most played, a playlist kept offline), not by hand. */
+    @ColumnInfo(defaultValue = "0") val autoSaved: Boolean = false,
 )
 
 fun SongEntity.toSong() = Song(id, title, artist, thumbnail, durationSec)

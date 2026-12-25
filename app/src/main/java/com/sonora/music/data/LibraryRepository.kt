@@ -6,6 +6,8 @@ import com.sonora.music.data.db.PlaylistSongEntity
 import com.sonora.music.data.db.SearchEntity
 import com.sonora.music.data.db.SongEntity
 import com.sonora.music.data.model.Song
+import com.sonora.music.data.offline.AutoSave
+import com.sonora.music.data.offline.OfflinePrefs
 import com.sonora.music.data.recs.Recommender
 
 /** Everything the user owns locally: likes, history, playlists, searches. */
@@ -32,12 +34,14 @@ class LibraryRepository(db: AppDatabase) {
         ensure(song)
         songs.setLiked(song.id, liked, now())
         Recommender.invalidate()
+        if (OfflinePrefs.current.autoLiked) AutoSave.request()
     }
 
     suspend fun setDisliked(song: Song, disliked: Boolean) {
         ensure(song)
         songs.setDisliked(song.id, disliked, now())
         Recommender.invalidate()
+        if (disliked) AutoSave.request()
     }
 
     suspend fun createPlaylist(name: String): Long =
@@ -46,16 +50,20 @@ class LibraryRepository(db: AppDatabase) {
     suspend fun addToPlaylist(playlistId: Long, song: Song) {
         ensure(song)
         playlists.addSong(PlaylistSongEntity(playlistId, song.id, now()))
+        if (playlistId in OfflinePrefs.current.keptPlaylists) AutoSave.request()
     }
 
-    suspend fun removeFromPlaylist(playlistId: Long, songId: String) =
+    suspend fun removeFromPlaylist(playlistId: Long, songId: String) {
         playlists.removeSong(playlistId, songId)
+        if (playlistId in OfflinePrefs.current.keptPlaylists) AutoSave.request()
+    }
 
     suspend fun renamePlaylist(id: Long, name: String) = playlists.rename(id, name)
 
     suspend fun deletePlaylist(id: Long) {
         playlists.clear(id)
         playlists.delete(id)
+        if (id in OfflinePrefs.current.keptPlaylists) OfflinePrefs.setKept(id, false)
     }
 
     suspend fun addSearch(term: String) {

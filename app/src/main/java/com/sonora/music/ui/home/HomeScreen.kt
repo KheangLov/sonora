@@ -228,16 +228,19 @@ fun HomeScreen(
                             }
                         }
                     }
+                    if (visibleUi !is HomeUi.Error) {
+                        item(key = "offline_banner") {
+                            com.sonora.music.ui.offline.OfflineBanner(onOpenSaved = { onOpenCollection("offline") })
+                        }
+                    }
                     when (val state = visibleUi) {
                         HomeUi.Loading -> item(key = "skeleton") { HomeSkeleton() }
                         HomeUi.Error -> item(key = "error") {
-                            EmptyState(
-                                title = "Can't reach YouTube",
-                                message = "Check your connection. Your downloads still play offline.",
-                            ) {
-                                Button(onClick = { vm.refresh(force = true) }) { Text("Retry") }
-                                OutlinedButton(onClick = { onOpenCollection("downloads") }) { Text("Downloads") }
-                            }
+                            // Offline, this offers the songs saved on the phone instead.
+                            com.sonora.music.ui.offline.OfflineAwareError(
+                                onRetry = { vm.refresh(force = true) },
+                                onOpenSaved = { onOpenCollection("offline") },
+                            )
                         }
                         is HomeUi.Content -> state.sections.forEachIndexed { index, section ->
                             item(key = "section_$index") {
