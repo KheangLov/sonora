@@ -202,7 +202,7 @@ fun Modifier.artGlow(color: Color, pulse: PlayerPulse): Modifier = this
             center = Offset.Zero,
             radius = 1f,
         )
-        val c = center
+        val c = Offset(size.width / 2f, size.height / 2f)
         val base = size.minDimension
         onDrawBehind {
             val e = pulse.energy
