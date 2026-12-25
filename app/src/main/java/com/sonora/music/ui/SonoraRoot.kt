@@ -8,6 +8,29 @@ import com.sonora.music.ui.library.RemoteCollectionScreen
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.sonora.music.ui.components.Backdrop
+import com.sonora.music.ui.components.backdropSource
+import com.sonora.music.ui.components.drawGlassBackdrop
+import com.sonora.music.ui.components.glassSurface
+import com.sonora.music.ui.components.rememberBackdrop
+import com.sonora.music.ui.components.rememberGlass
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -119,6 +142,8 @@ fun SonoraRoot(
     var searchFocus by remember { mutableStateOf(false) }
     val bg = MaterialTheme.colorScheme.background
     val motion = LocalMotion.current
+    // What scrolls under the bottom bar, for its frosted glass.
+    val backdrop = rememberBackdrop()
 
     // Android 13+: media notification needs permission
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -199,7 +224,13 @@ fun SonoraRoot(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)))
+                            .background(
+                                Brush.verticalGradient(
+                                    // Lighter with glass, so the content shows under the bar.
+                                    if (backdrop.enabled) listOf(Color.Transparent, bg.copy(alpha = 0.4f), bg.copy(alpha = 0.72f))
+                                    else listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)
+                                )
+                            )
                             .padding(top = 20.dp)
                             .navigationBarsPadding()
                             .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
@@ -218,7 +249,7 @@ fun SonoraRoot(
                                 shared = if (shareArt) remember(this) { SharedArt(this@SharedTransitionLayout, this) } else null,
                             )
                         }
-                        BottomNav(nav)
+                        BottomNav(nav, backdrop)
                     }
                 },
             ) { padding ->
@@ -226,6 +257,7 @@ fun SonoraRoot(
                 NavHost(
                     navController = nav,
                     startDestination = "home",
+                    modifier = Modifier.backdropSource(backdrop),
                     enterTransition = {
                         if (initialState.isTab() && targetState.isTab()) {
                             // A plain fade: scaling a whole screen of artwork costs more for little gain.
@@ -363,8 +395,13 @@ private fun NavHostController.openRemote(c: YtCollection) {
     navigate("remote?id=${e(c.id)}&q=${if (c.isQueue) "1" else "0"}&t=${e(c.title)}&s=${e(c.subtitle)}&th=${e(c.thumbnail)}")
 }
 
+/**
+ * The bottom tab bar: frosted glass with a pill under the current tab. Tap a tab, or press and
+ * slide along the bar: the pill follows your finger (stretching a little as it moves, like
+ * iOS's Liquid Glass), ticks as it passes each tab and settles on the one you let go over.
+ */
 @Composable
-private fun BottomNav(nav: NavHostController) {
+private fun BottomNav(nav: NavHostController, backdrop: Backdrop) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     // The tab you're "inside": the newest tab on the back stack. Keeps Home highlighted on a mix
@@ -375,74 +412,232 @@ private fun BottomNav(nav: NavHostController) {
             ?: Tabs.firstOrNull { it.route == route }?.route
     }
     val selectedIndex = Tabs.indexOfFirst { it.route == activeTab }.coerceAtLeast(0)
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val motion = LocalMotion.current
+    val scope = rememberCoroutineScope()
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
+    val container = MaterialTheme.colorScheme.surfaceContainerHigh
     val pillBrush = remember(primary, secondary) {
         Brush.horizontalGradient(listOf(primary, lerp(primary, secondary, 0.35f)))
     }
-    // Width of the bar, read only in layout / draw: no BoxWithConstraints (which re-measures
-    // its content in a subcomposition every time the bar recomposes).
-    var barWidth by remember { mutableIntStateOf(0) }
-    // One pill that glides (with a little stretch) to the tab you pick. Its position is read in
-    // the layout phase, so the slide never recomposes the bar.
-    val pos by animateFloatAsState(
-        selectedIndex.toFloat(),
-        motion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "navPill",
-    )
+    val glass = rememberGlass(backdrop)
+    val lastTab = Tabs.size - 1
+
+    // Pill position in tabs (0 = first tab), animated in the draw phase only: sliding never
+    // recomposes the bar. [aim] is where it is heading (the finger while you drag); the gap
+    // between the two is what stretches it. [lift] grows the pill while you hold it.
+    val pos = remember { Animatable(selectedIndex.toFloat()) }
+    var aim by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    val lift = remember { Animatable(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    // Tab under the pill while dragging, so its icon lights up before you let go.
+    var hover by remember { mutableIntStateOf(selectedIndex) }
+    val shown = if (dragging) hover else selectedIndex
+
+    // Selection changed some other way (Back, a shortcut): glide there.
+    LaunchedEffect(selectedIndex) {
+        if (dragging) return@LaunchedEffect
+        hover = selectedIndex
+        aim = selectedIndex.toFloat()
+        if (pos.targetValue != selectedIndex.toFloat() || pos.value != selectedIndex.toFloat()) {
+            pos.animateTo(selectedIndex.toFloat(), motion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+
+    fun select(index: Int) {
+        val tab = Tabs[index]
+        if (index == selectedIndex) {
+            // Tapping the tab you're already in takes you back to its top screen.
+            if (route != tab.route) nav.popBackStack(tab.route, inclusive = false)
+        } else {
+            nav.navigate(tab.route) {
+                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+    val currentSelected by rememberUpdatedState(selectedIndex)
+    val currentSelect by rememberUpdatedState(::select)
+    val currentMotion by rememberUpdatedState(motion)
+
+    fun tick() {
+        view.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+            else HapticFeedbackConstants.CLOCK_TICK
+        )
+    }
+
     Box(
         Modifier
             .fillMaxWidth()
             .height(64.dp)
+            // The edge Back swipe would fight a slide that starts near the screen's edge.
+            .systemGestureExclusion()
             .shadow(18.dp, CircleShape, ambientColor = primary.copy(alpha = 0.5f), spotColor = primary.copy(alpha = 0.35f))
+            .glassSurface(glass)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f))
-            .border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape)
+            .drawBehind {
+                if (glass.enabled) {
+                    drawGlassBackdrop(glass, 22.dp.toPx())
+                    drawRect(container.copy(alpha = 0.58f))
+                } else {
+                    drawRect(container.copy(alpha = 0.94f))
+                }
+                // Light catching the top edge of the glass.
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.10f),
+                        0.45f to Color.Transparent,
+                    )
+                )
+            }
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.04f))),
+                CircleShape,
+            )
             .padding(6.dp)
-            .onSizeChanged { barWidth = it.width },
+            .pointerInput(Unit) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slot = size.width / Tabs.size.toFloat()
+                    fun indexAt(x: Float) = (x / slot).toInt().coerceIn(0, lastTab)
+                    // Finger position in tabs, with a soft give past either end.
+                    fun fingerPos(x: Float): Float {
+                        val raw = x / slot - 0.5f
+                        return when {
+                            raw < 0f -> (raw * 0.25f).coerceAtLeast(-0.3f)
+                            raw > lastTab -> (lastTab + (raw - lastTab) * 0.25f).coerceAtMost(lastTab + 0.3f)
+                            else -> raw
+                        }
+                    }
+                    var sliding = false
+                    var finished = false
+                    var lastX = down.position.x
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                finished = true
+                                if (sliding) {
+                                    change.consume()
+                                    val m = currentMotion
+                                    val target = fingerPos(lastX).roundToInt().coerceIn(0, lastTab)
+                                    dragging = false
+                                    hover = target
+                                    aim = target.toFloat()
+                                    scope.launch {
+                                        // A little wobble as it lands (none with Reduced motion).
+                                        pos.animateTo(target.toFloat(), m.spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow))
+                                    }
+                                    scope.launch { lift.animateTo(0f, m.spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium)) }
+                                    if (target != currentSelected) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        currentSelect(target)
+                                    }
+                                } else if (!change.isConsumed) {
+                                    val index = indexAt(change.position.x)
+                                    if (index != currentSelected) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                    currentSelect(index)
+                                }
+                                break
+                            }
+                            lastX = change.position.x
+                            if (!sliding) {
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (abs(dy) > slop && abs(dy) > abs(dx)) {
+                                    // A vertical swipe, not ours (and not a tap either).
+                                    finished = true
+                                    break
+                                }
+                                if (abs(dx) > slop) {
+                                    sliding = true
+                                    dragging = true
+                                    hover = currentSelected
+                                    if (currentMotion.decorative) {
+                                        scope.launch { lift.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)) }
+                                    }
+                                }
+                            }
+                            if (sliding) {
+                                change.consume()
+                                val f = fingerPos(change.position.x)
+                                aim = f
+                                val m = currentMotion
+                                if (m.decorative) {
+                                    // Trails the finger on a spring, which is what stretches it.
+                                    scope.launch { pos.animateTo(f, spring(dampingRatio = 0.82f, stiffness = 900f)) }
+                                } else {
+                                    scope.launch { pos.snapTo(f) }
+                                }
+                                val now = f.roundToInt().coerceIn(0, lastTab)
+                                if (now != hover) {
+                                    hover = now
+                                    tick()
+                                }
+                            }
+                        }
+                    } finally {
+                        // Gesture cancelled (another touch took over, or the bar went away):
+                        // put the pill back on the current tab.
+                        if (sliding && !finished) {
+                            dragging = false
+                            hover = currentSelected
+                            aim = currentSelected.toFloat()
+                            scope.launch { pos.animateTo(currentSelected.toFloat(), currentMotion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+                            scope.launch { lift.animateTo(0f) }
+                        }
+                    }
+                }
+            },
     ) {
+        val stretchy = motion.decorative
         Box(
             Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(1f / Tabs.size)
                 .graphicsLayer {
-                    val slot = barWidth / Tabs.size.toFloat()
-                    translationX = slot * pos
-                    // Wider while moving: how far it still has to go.
-                    val lag = kotlin.math.abs(pos - selectedIndex).coerceAtMost(1f)
-                    scaleX = 1f + lag * 0.18f
+                    val slot = size.width
+                    translationX = slot * pos.value
+                    val l = lift.value
+                    // Wider (and a touch flatter) the further it trails its target.
+                    val lag = if (stretchy) abs(pos.value - aim).coerceAtMost(1f) else 0f
+                    scaleX = 1f + lag * 0.22f + l * 0.10f
+                    scaleY = 1f - lag * 0.07f + l * 0.10f
                 }
-                .clip(CircleShape)
-                .background(pillBrush)
+                .drawBehind {
+                    val l = lift.value
+                    val radius = CornerRadius(size.height / 2f)
+                    // Held, it turns more see-through, like a lens over the bar.
+                    drawRoundRect(pillBrush, cornerRadius = radius, alpha = 1f - 0.28f * l)
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
+                        cornerRadius = radius,
+                        alpha = 0.35f + 0.65f * l,
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Tabs.forEachIndexed { index, tab ->
-                val selected = index == selectedIndex
+                val isShown = index == shown
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (selected && route != tab.route) {
-                                // Tapping the tab you're already in takes you back to its top screen.
-                                nav.popBackStack(tab.route, inclusive = false)
-                            } else {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Tab
+                            selected = index == selectedIndex
+                            onClick(label = tab.label) { select(index); true }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    NavItem(tab, selected)
+                    NavItem(tab, isShown)
                 }
             }
         }
