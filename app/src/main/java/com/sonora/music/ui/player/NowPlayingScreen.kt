@@ -83,23 +83,32 @@ import com.sonora.music.ui.components.Artwork
 import com.sonora.music.ui.components.SongActionsSheet
 import com.sonora.music.ui.components.SongRow
 import com.sonora.music.ui.components.toast
-import com.sonora.music.ui.theme.Background
+import com.sonora.music.ui.theme.LocalMotion
+import com.sonora.music.ui.theme.PlayerStyle
+import com.sonora.music.ui.theme.ThemeStore
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
+fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}, shared: SharedArt? = null) {
     val context = LocalContext.current
     val conn = AppGraph.player
     val state by conn.state.collectAsStateWithLifecycle()
     val sleepAt by conn.sleepAt.collectAsStateWithLifecycle()
     val sleepAtEnd by conn.sleepAtEndOfSong.collectAsStateWithLifecycle()
     val fx by AudioFx.settings.collectAsStateWithLifecycle()
+    val look by ThemeStore.settings.collectAsStateWithLifecycle()
     val song = state.current ?: return
+    val motion = LocalMotion.current
+    val primary = MaterialTheme.colorScheme.primary
 
     val entity by remember(song.id) { AppGraph.db.songDao().observe(song.id) }
         .collectAsStateWithLifecycle(initialValue = null)
     val accent by rememberArtworkColor(song.thumbnail)
+    val pulse = rememberPlayerPulse(running = state.isPlaying, reactive = look.reactive)
     val position = rememberPlaybackPosition(state.isPlaying, song.id)
     val duration = state.durationMs.takeIf { it > 0 } ?: (song.durationSec * 1000)
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -127,11 +136,6 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
         Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragY.value.roundToInt()) }
-            .background(
-                Brush.verticalGradient(
-                    listOf(lerp(accent, Color.Black, 0.25f), lerp(accent, Color.Black, 0.72f), Background)
-                )
-            )
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -146,11 +150,21 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                     },
                 )
             }
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp)
     ) {
-        Column(Modifier.fillMaxSize()) {
+        AuroraBackdrop(
+            accent = accent,
+            secondary = lerp(accent, MaterialTheme.colorScheme.secondary, 0.55f),
+            tertiary = lerp(accent, MaterialTheme.colorScheme.tertiary, 0.55f),
+            background = MaterialTheme.colorScheme.background,
+            pulse = pulse,
+        )
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+        ) {
             // Top bar
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onCollapse, modifier = Modifier.offset(x = (-12).dp)) {
@@ -176,23 +190,26 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
 
             Spacer(Modifier.weight(1f))
 
-            // Artwork: breathes with play/pause, swipe to change track
+            // Artwork: breathes with play/pause, swipe to change track, glows with the beat
             val artScale by animateFloatAsState(
                 if (state.isPlaying) 1f else 0.88f,
-                spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
+                motion.spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessLow),
                 label = "artScale",
             )
             var swipeX by remember { mutableFloatStateOf(0f) }
+            val vinyl = look.player == PlayerStyle.VINYL
             AnimatedContent(
                 targetState = song,
                 contentKey = { it.id },
                 transitionSpec = {
-                    (fadeIn(tween(320)) + scaleIn(tween(320), initialScale = 0.92f)) togetherWith fadeOut(tween(180))
+                    (fadeIn(motion.tween(320)) + scaleIn(motion.tween(380), initialScale = 0.9f)) togetherWith
+                        (fadeOut(motion.tween(180)) + scaleOut(motion.tween(220), targetScale = 1.04f))
                 },
                 label = "artwork",
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
+                    .artGlow(accent, pulse)
                     .pointerInput(Unit) {
                         val threshold = 96.dp.toPx()
                         detectHorizontalDragGestures(
@@ -208,18 +225,31 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                         )
                     }
                     .graphicsLayer {
-                        scaleX = artScale
-                        scaleY = artScale
+                        val beat = 1f + pulse.energy * 0.025f
+                        scaleX = artScale * beat
+                        scaleY = artScale * beat
                         translationX = swipeX * 0.35f
                         rotationZ = swipeX / 90f
                     },
             ) { s ->
-                Artwork(
-                    s.thumbnail,
-                    Modifier.fillMaxSize().shadow(32.dp, RoundedCornerShape(14.dp)),
-                    corner = 14.dp,
-                    sizePx = 1080,
-                )
+                if (vinyl) {
+                    VinylArt(
+                        s.thumbnail,
+                        pulse,
+                        Modifier.fillMaxSize(),
+                        labelModifier = Modifier.sharedArtwork(shared, s.id, CircleShape),
+                    )
+                } else {
+                    Artwork(
+                        s.thumbnail,
+                        Modifier
+                            .fillMaxSize()
+                            .sharedArtwork(shared, s.id, RoundedCornerShape(18.dp))
+                            .shadow(32.dp, RoundedCornerShape(18.dp), ambientColor = accent, spotColor = accent),
+                        corner = 18.dp,
+                        sizePx = 1080,
+                    )
+                }
             }
 
             Spacer(Modifier.weight(1f))
@@ -244,14 +274,17 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                 val liked = entity?.liked == true
                 val likeScale by animateFloatAsState(
                     if (liked) 1f else 0.9f,
-                    spring(dampingRatio = Spring.DampingRatioHighBouncy),
+                    motion.spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium),
                     label = "like",
                 )
-                IconButton(onClick = { AppGraph.scope.launch { AppGraph.library.setLiked(song, !liked) } }) {
+                IconButton(
+                    onClick = { AppGraph.scope.launch { AppGraph.library.setLiked(song, !liked) } },
+                    modifier = Modifier.likeBurst(entity?.liked, song.id, primary, MaterialTheme.colorScheme.tertiary),
+                ) {
                     Icon(
                         if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         if (liked) "Unlike" else "Like",
-                        tint = if (liked) MaterialTheme.colorScheme.primary else Color.White,
+                        tint = if (liked) primary else Color.White,
                         modifier = Modifier.size(28.dp).graphicsLayer { scaleX = likeScale; scaleY = likeScale },
                     )
                 }
@@ -261,6 +294,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
 
             // Seek bar + times
             SeekBar(
+                color = primary,
                 progress = { if (duration > 0) (pendingSeek ?: position.value).toFloat() / duration else 0f },
                 onScrub = { scrub = it },
                 onSeek = {
@@ -288,7 +322,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
                 IconButton(onClick = { conn.previous() }, modifier = Modifier.size(60.dp)) {
                     Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(40.dp))
                 }
-                PlayPauseButton(state.isPlaying, state.isBuffering, accent) { conn.togglePlay() }
+                PlayPauseButton(state.isPlaying, state.isBuffering, pulse) { conn.togglePlay() }
                 IconButton(onClick = { conn.next() }, modifier = Modifier.size(60.dp)) {
                     Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(40.dp))
                 }
@@ -378,29 +412,39 @@ private fun ToggleIcon(icon: ImageVector, label: String, active: Boolean, onClic
 }
 
 @Composable
-private fun PlayPauseButton(isPlaying: Boolean, buffering: Boolean, accent: Color, onClick: () -> Unit) {
-    val pressScale by animateFloatAsState(if (isPlaying) 1f else 1.04f, label = "pp")
+private fun PlayPauseButton(isPlaying: Boolean, buffering: Boolean, pulse: PlayerPulse, onClick: () -> Unit) {
+    val motion = LocalMotion.current
+    val color = MaterialTheme.colorScheme.primary
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        when {
+            pressed -> 0.9f
+            isPlaying -> 1f
+            else -> 1.05f
+        },
+        motion.spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "pp",
+    )
     Box(
         Modifier
-            .size(76.dp)
-            .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+            .size(78.dp)
+            .graphicsLayer {
+                val s = pressScale * (1f + pulse.energy * 0.05f)
+                scaleX = s
+                scaleY = s
+            }
+            .shadow(20.dp, CircleShape, ambientColor = color, spotColor = color)
             .clip(CircleShape)
-            .background(Color.White)
-            .clickable(onClick = onClick),
+            .background(color)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Crossfade(isPlaying, label = "ppIcon") { playing ->
-            Icon(
-                if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (playing) "Pause" else "Play",
-                tint = Color.Black,
-                modifier = Modifier.size(40.dp),
-            )
-        }
+        PlayPauseGlyph(isPlaying, MaterialTheme.colorScheme.onPrimary, Modifier.size(38.dp))
         if (buffering) {
             CircularProgressIndicator(
-                modifier = Modifier.size(76.dp),
-                color = lerp(accent, Color.Black, 0.2f),
+                modifier = Modifier.size(78.dp),
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f),
                 strokeWidth = 3.dp,
             )
         }

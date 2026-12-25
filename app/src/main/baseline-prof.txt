@@ -1,0 +1,5 @@
+# Baseline profile for Sonora (packaged into the APK; installed by androidx.profileinstaller).
+# The app's own code is small, so compile all of it ahead of time: startup, the player and every
+# animation run as optimized code from the first launch. Compose ships its own profile on top.
+HSPLcom/sonora/music/**;->**(**)**
+Lcom/sonora/music/**;

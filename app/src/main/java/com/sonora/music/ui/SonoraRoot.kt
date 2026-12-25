@@ -12,6 +12,26 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntOffset
+import com.sonora.music.quick.QuickAction
+import com.sonora.music.ui.player.SharedArt
+import com.sonora.music.ui.theme.AppearanceScreen
+import com.sonora.music.ui.theme.Emphasized
+import com.sonora.music.ui.theme.EmphasizedAccelerate
+import com.sonora.music.ui.theme.EmphasizedDecelerate
+import com.sonora.music.ui.theme.LocalMotion
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -19,7 +39,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -78,16 +97,27 @@ private val Tabs = listOf(
     Tab("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search),
     Tab("library", "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
 )
+private val TabRoutes = Tabs.map { it.route }.toSet()
 
+private fun NavBackStackEntry.isTab() = destination.route in TabRoutes
+
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
+fun SonoraRoot(
+    openPlayerRequest: Boolean,
+    onPlayerRequestHandled: () -> Unit,
+    quickAction: QuickAction? = null,
+    onQuickActionHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val nav = rememberNavController()
     val conn = AppGraph.player
     val state by conn.state.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(false) }
     var showEq by rememberSaveable { mutableStateOf(false) }
+    var searchFocus by remember { mutableStateOf(false) }
     val bg = MaterialTheme.colorScheme.background
+    val motion = LocalMotion.current
 
     // Android 13+: media notification needs permission
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -105,6 +135,39 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
             onPlayerRequestHandled()
         }
     }
+    // Launcher shortcuts (long-press the app icon).
+    LaunchedEffect(quickAction) {
+        val action = quickAction ?: return@LaunchedEffect
+        fun goTab(route: String) = nav.navigate(route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        when (action) {
+            QuickAction.SEARCH -> {
+                expanded = false
+                showEq = false
+                goTab("search")
+                searchFocus = true
+            }
+            QuickAction.SHUFFLE_LIKED -> {
+                if (conn.shuffleLiked()) expanded = true
+                else Toast.makeText(context, "Like a few songs first, then shuffle them from here", Toast.LENGTH_LONG).show()
+            }
+            QuickAction.RESUME -> {
+                conn.resume()
+                expanded = true
+            }
+            QuickAction.DOWNLOADS -> {
+                expanded = false
+                showEq = false
+                goTab("library")
+                nav.navigate("collection/downloads")
+            }
+        }
+        // Cleared last: clearing it first would cancel this effect before the work is done.
+        onQuickActionHandled()
+    }
     // If the queue empties while the player is open, close it, so it doesn't pop open by
     // itself (and swallow Back) the next time something plays.
     val hasSong = state.current != null
@@ -120,114 +183,153 @@ fun SonoraRoot(openPlayerRequest: Boolean, onPlayerRequestHandled: () -> Unit) {
     // registered after the screens' own Back and wins over it.
     LaunchedEffect(Unit) { AppUpdater.checkIfDue(context) }
 
-    Box(Modifier.fillMaxSize().background(bg)) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                // Floating dock: mini player stacked on a pill-shaped nav bar
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)))
-                        .padding(top = 20.dp)
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
-                ) {
-                    AnimatedVisibility(
-                        visible = state.current != null,
-                        enter = slideInVertically { it } + fadeIn(),
-                        exit = slideOutVertically { it } + fadeOut(),
+    // Screen transitions: tabs fade through each other, pushed screens slide in from the side.
+    val push = motion.ms(360)
+    val fadeMs = motion.ms(220)
+
+    SharedTransitionLayout(Modifier.fillMaxSize().background(bg)) {
+        val shareArt = motion.enabled
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    // Floating dock: mini player stacked on a pill-shaped nav bar
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)))
+                            .padding(top = 20.dp)
+                            .navigationBarsPadding()
+                            .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
                     ) {
-                        MiniPlayer(state, onExpand = { expanded = true }, modifier = Modifier.padding(bottom = 8.dp))
+                        // The mini player steps aside while the full player is open, so its
+                        // artwork can fly up into the big one and back down when you close it.
+                        AnimatedVisibility(
+                            visible = state.current != null && !expanded,
+                            enter = slideInVertically(motion.tween(320, EmphasizedDecelerate)) { it } + fadeIn(motion.tween(220)),
+                            exit = slideOutVertically(motion.tween(260, EmphasizedAccelerate)) { it } + fadeOut(motion.tween(160)),
+                        ) {
+                            MiniPlayer(
+                                state,
+                                onExpand = { expanded = true },
+                                modifier = Modifier.padding(bottom = 8.dp),
+                                shared = if (shareArt) SharedArt(this@SharedTransitionLayout, this) else null,
+                            )
+                        }
+                        BottomNav(nav)
                     }
-                    BottomNav(nav)
-                }
-            },
-        ) { padding ->
-            val bottom = padding.calculateBottomPadding()
-            NavHost(
-                navController = nav,
-                startDestination = "home",
-                enterTransition = { fadeIn(tween(220)) },
-                exitTransition = { fadeOut(tween(160)) },
-                popEnterTransition = { fadeIn(tween(220)) },
-                popExitTransition = { fadeOut(tween(160)) },
-            ) {
-                composable("home") {
-                    HomeScreen(
-                        bottom,
-                        onOpenCollection = { nav.navigate("collection/$it") },
-                        onOpenRemote = { nav.openRemote(it) },
-                    )
-                }
-                composable("search") { SearchScreen(bottom) }
-                composable("library") {
-                    LibraryScreen(
-                        bottom,
-                        onOpenCollection = { nav.navigate("collection/$it") },
-                        onOpenPlaylist = { nav.navigate("collection/playlist?id=$it") },
-                        onSignIn = { nav.navigate("login") },
-                        onOpenRemote = { nav.openRemote(it) },
-                    )
-                }
-                composable("login") { entry ->
-                    LoginScreen(bottom, onDone = { nav.popFrom(entry) })
-                }
-                composable(
-                    "remote?id={id}&q={q}&t={t}&s={s}&th={th}",
-                    arguments = listOf("id", "q", "t", "s", "th").map { name ->
-                        navArgument(name) { type = NavType.StringType; defaultValue = "" }
+                },
+            ) { padding ->
+                val bottom = padding.calculateBottomPadding()
+                NavHost(
+                    navController = nav,
+                    startDestination = "home",
+                    enterTransition = {
+                        if (initialState.isTab() && targetState.isTab()) {
+                            fadeIn(tween(fadeMs, delayMillis = fadeMs / 3)) + scaleIn(tween(fadeMs + 80, easing = EmphasizedDecelerate), initialScale = 0.97f)
+                        } else {
+                            slideInHorizontally(tween(push, easing = Emphasized)) { it / 4 } + fadeIn(tween(push / 2))
+                        }
                     },
-                ) { entry ->
-                    val a = entry.arguments
-                    val collection = YtCollection(
-                        id = a?.getString("id").orEmpty(),
-                        isQueue = a?.getString("q") == "1",
-                        title = a?.getString("t").orEmpty(),
-                        subtitle = a?.getString("s").orEmpty(),
-                        thumbnail = a?.getString("th").orEmpty(),
-                    )
-                    RemoteCollectionScreen(collection, bottom, onBack = { nav.popFrom(entry) })
-                }
-                composable(
-                    "collection/{kind}?id={id}",
-                    arguments = listOf(
-                        navArgument("kind") { type = NavType.StringType },
-                        navArgument("id") { type = NavType.LongType; defaultValue = -1L },
-                    ),
-                ) { entry ->
-                    CollectionScreen(
-                        kind = entry.arguments?.getString("kind") ?: "liked",
-                        playlistId = entry.arguments?.getLong("id") ?: -1L,
-                        bottomPadding = bottom,
-                        onBack = { nav.popFrom(entry) },
-                    )
+                    exitTransition = {
+                        if (initialState.isTab() && targetState.isTab()) fadeOut(tween(fadeMs / 2))
+                        else slideOutHorizontally(tween(push, easing = Emphasized)) { -it / 8 } + fadeOut(tween(push / 2))
+                    },
+                    popEnterTransition = {
+                        if (initialState.isTab() && targetState.isTab()) fadeIn(tween(fadeMs))
+                        else slideInHorizontally(tween(push, easing = Emphasized)) { -it / 8 } + fadeIn(tween(push / 2))
+                    },
+                    popExitTransition = {
+                        if (initialState.isTab() && targetState.isTab()) fadeOut(tween(fadeMs / 2))
+                        else slideOutHorizontally(tween(push, easing = Emphasized)) { it / 4 } + fadeOut(tween(push / 2))
+                    },
+                ) {
+                    composable("home") {
+                        HomeScreen(
+                            bottom,
+                            onOpenCollection = { nav.navigate("collection/$it") },
+                            onOpenRemote = { nav.openRemote(it) },
+                        )
+                    }
+                    composable("search") {
+                        SearchScreen(bottom, focusRequested = searchFocus, onFocusHandled = { searchFocus = false })
+                    }
+                    composable("library") {
+                        LibraryScreen(
+                            bottom,
+                            onOpenCollection = { nav.navigate("collection/$it") },
+                            onOpenPlaylist = { nav.navigate("collection/playlist?id=$it") },
+                            onSignIn = { nav.navigate("login") },
+                            onOpenRemote = { nav.openRemote(it) },
+                            onOpenAppearance = { nav.navigate("appearance") },
+                        )
+                    }
+                    composable("appearance") { entry ->
+                        AppearanceScreen(bottom, onBack = { nav.popFrom(entry) })
+                    }
+                    composable("login") { entry ->
+                        LoginScreen(bottom, onDone = { nav.popFrom(entry) })
+                    }
+                    composable(
+                        "remote?id={id}&q={q}&t={t}&s={s}&th={th}",
+                        arguments = listOf("id", "q", "t", "s", "th").map { name ->
+                            navArgument(name) { type = NavType.StringType; defaultValue = "" }
+                        },
+                    ) { entry ->
+                        val a = entry.arguments
+                        val collection = YtCollection(
+                            id = a?.getString("id").orEmpty(),
+                            isQueue = a?.getString("q") == "1",
+                            title = a?.getString("t").orEmpty(),
+                            subtitle = a?.getString("s").orEmpty(),
+                            thumbnail = a?.getString("th").orEmpty(),
+                        )
+                        RemoteCollectionScreen(collection, bottom, onBack = { nav.popFrom(entry) })
+                    }
+                    composable(
+                        "collection/{kind}?id={id}",
+                        arguments = listOf(
+                            navArgument("kind") { type = NavType.StringType },
+                            navArgument("id") { type = NavType.LongType; defaultValue = -1L },
+                        ),
+                    ) { entry ->
+                        CollectionScreen(
+                            kind = entry.arguments?.getString("kind") ?: "liked",
+                            playlistId = entry.arguments?.getLong("id") ?: -1L,
+                            bottomPadding = bottom,
+                            onBack = { nav.popFrom(entry) },
+                        )
+                    }
                 }
             }
-        }
 
-        AnimatedVisibility(
-            visible = expanded && state.current != null,
-            enter = slideInVertically(tween(340, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
-            exit = slideOutVertically(tween(280, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
-        ) {
-            // Registered when the player opens, so it beats the screens' Back underneath
-            // (before, Back on a playlist screen closed the playlist behind the open player).
-            OverlayBackHandler(enabled = expanded && !showEq) { expanded = false }
-            NowPlayingScreen(onCollapse = { expanded = false }, onOpenEqualizer = { showEq = true })
-        }
+            AnimatedVisibility(
+                visible = expanded && state.current != null,
+                enter = slideInVertically(motion.tween(420, EmphasizedDecelerate)) { it / 2 } + fadeIn(motion.tween(260)),
+                exit = slideOutVertically(motion.tween(320, EmphasizedAccelerate)) { it / 2 } + fadeOut(motion.tween(240)),
+            ) {
+                // Registered when the player opens, so it beats the screens' Back underneath
+                // (before, Back on a playlist screen closed the playlist behind the open player).
+                OverlayBackHandler(enabled = expanded && !showEq) { expanded = false }
+                NowPlayingScreen(
+                    onCollapse = { expanded = false },
+                    onOpenEqualizer = { showEq = true },
+                    shared = if (shareArt) SharedArt(this@SharedTransitionLayout, this) else null,
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showEq,
-            enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
-            exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(200)),
-        ) {
-            OverlayBackHandler(enabled = showEq) { showEq = false }
-            EqualizerScreen(onClose = { showEq = false })
-        }
+            AnimatedVisibility(
+                visible = showEq,
+                enter = slideInVertically(motion.tween(360, EmphasizedDecelerate)) { it } + fadeIn(motion.tween(200)),
+                exit = slideOutVertically(motion.tween(280, EmphasizedAccelerate)) { it } + fadeOut(motion.tween(200)),
+            ) {
+                OverlayBackHandler(enabled = showEq) { showEq = false }
+                EqualizerScreen(onClose = { showEq = false })
+            }
 
-        UpdateDialog()
+            UpdateDialog()
+        }
     }
 }
 
@@ -270,70 +372,119 @@ private fun BottomNav(nav: NavHostController) {
         stack.mapNotNull { it.destination.route }.lastOrNull { r -> Tabs.any { it.route == r } }
             ?: Tabs.firstOrNull { it.route == route }?.route
     }
+    val selectedIndex = Tabs.indexOfFirst { it.route == activeTab }.coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
-    Row(
+    val motion = LocalMotion.current
+    val primary = MaterialTheme.colorScheme.primary
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .shadow(16.dp, CircleShape)
+            .shadow(18.dp, CircleShape, ambientColor = primary.copy(alpha = 0.5f), spotColor = primary.copy(alpha = 0.35f))
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f))
             .border(1.dp, Color.White.copy(alpha = 0.07f), CircleShape)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(6.dp),
     ) {
-        Tabs.forEach { tab ->
-            val selected = activeTab == tab.route
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        if (selected && route != tab.route) {
-                            // Tapping the tab you're already in takes you back to its top screen.
-                            nav.popBackStack(tab.route, inclusive = false)
-                        } else {
-                            nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
+        val slot = maxWidth / Tabs.size
+        // One pill that glides (with a little stretch) to the tab you pick. Its position is read
+        // in the layout phase, so the slide never recomposes the bar.
+        val x by animateDpAsState(
+            slot * selectedIndex,
+            motion.spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            label = "navPill",
+        )
+        val stretch by animateFloatAsState(
+            selectedIndex.toFloat(),
+            motion.spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessLow),
+            label = "navStretch",
+        )
+        Box(
+            Modifier
+                .offset { IntOffset(x.roundToPx(), 0) }
+                .width(slot)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    // Wider while moving: the gap between where it is and where it's going.
+                    val lag = kotlin.math.abs(stretch - selectedIndex).coerceAtMost(1f)
+                    scaleX = 1f + lag * 0.18f
+                }
+                .clip(CircleShape)
+                .background(Brush.horizontalGradient(listOf(primary, lerp(primary, MaterialTheme.colorScheme.secondary, 0.35f))))
+        )
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            Tabs.forEachIndexed { index, tab ->
+                val selected = index == selectedIndex
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (!selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (selected && route != tab.route) {
+                                // Tapping the tab you're already in takes you back to its top screen.
+                                nav.popBackStack(tab.route, inclusive = false)
+                            } else {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                             }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                NavPill(tab, selected)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    NavItem(tab, selected)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun NavPill(tab: Tab, selected: Boolean) {
-    val container by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        tween(250), label = "navBg",
-    )
+private fun NavItem(tab: Tab, selected: Boolean) {
+    val motion = LocalMotion.current
     val content by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        tween(250), label = "navFg",
+        motion.tween(250), label = "navFg",
     )
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(container)
-            .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(if (selected) tab.selected else tab.unselected, tab.label, tint = content, modifier = Modifier.size(24.dp))
-        if (selected) {
-            Spacer(Modifier.width(8.dp))
-            Text(tab.label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
+    // The icon hops when its tab gets picked.
+    val hop = remember { Animatable(0f) }
+    LaunchedEffect(selected) {
+        if (selected && motion.decorative) {
+            hop.snapTo(1f)
+            hop.animateTo(0f, spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (selected) tab.selected else tab.unselected,
+            tab.label,
+            tint = content,
+            modifier = Modifier
+                .size(23.dp)
+                .graphicsLayer {
+                    val h = hop.value
+                    translationY = -h * 5.dp.toPx()
+                    scaleX = 1f + h * 0.15f
+                    scaleY = 1f + h * 0.15f
+                },
+        )
+        AnimatedVisibility(
+            visible = selected,
+            enter = expandHorizontally(motion.spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(motion.tween(200, delay = 60)),
+            exit = shrinkHorizontally(motion.tween(180)) + fadeOut(motion.tween(120)),
+        ) {
+            Text(
+                tab.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = content,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 7.dp),
+            )
         }
     }
 }

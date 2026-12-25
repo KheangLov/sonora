@@ -72,6 +72,7 @@ private val KEY_PLAYING = booleanPreferencesKey("playing")
 private val KEY_LIKED = booleanPreferencesKey("liked")
 private val KEY_SHUFFLE = booleanPreferencesKey("shuffle")
 private val KEY_REPEAT = intPreferencesKey("repeat")
+private val KEY_ACCENT = intPreferencesKey("accent")
 private val CMD = ActionParameters.Key<String>("cmd")
 
 private val Lime = Color(0xFFC6F432)
@@ -96,6 +97,8 @@ class SonoraWidget : GlanceAppWidget() {
         val liked = prefs[KEY_LIKED] ?: false
         val shuffle = prefs[KEY_SHUFFLE] ?: false
         val repeat = prefs[KEY_REPEAT] ?: 0
+        // The play button wears the app's theme color.
+        val accent = prefs[KEY_ACCENT]?.let { Color(it) } ?: Lime
         val art: Bitmap? = prefs[KEY_ART]?.let { path -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
 
         val size = LocalSize.current
@@ -144,7 +147,7 @@ class SonoraWidget : GlanceAppWidget() {
                             GlanceModifier
                                 .size(if (tall) 48.dp else 42.dp)
                                 .cornerRadius(24.dp)
-                                .background(Lime)
+                                .background(accent)
                                 .clickable(actionRunCallback<WidgetAction>(actionParametersOf(CMD to "toggle"))),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -220,7 +223,12 @@ class WidgetAction : ActionCallback {
 object WidgetUpdater {
     @Volatile private var artFor: String? = null
 
-    data class Extras(val liked: Boolean = false, val shuffle: Boolean = false, val repeat: Int = 0)
+    data class Extras(
+        val liked: Boolean = false,
+        val shuffle: Boolean = false,
+        val repeat: Int = 0,
+        val accent: Int = 0xFFC6F432.toInt(),
+    )
 
     suspend fun update(context: Context, song: Song?, playing: Boolean, extras: Extras = Extras()) {
         val manager = GlanceAppWidgetManager(context)
@@ -256,6 +264,7 @@ object WidgetUpdater {
                 prefs[KEY_LIKED] = extras.liked
                 prefs[KEY_SHUFFLE] = extras.shuffle
                 prefs[KEY_REPEAT] = extras.repeat
+                prefs[KEY_ACCENT] = extras.accent
             }
             widget.update(context, id)
         }

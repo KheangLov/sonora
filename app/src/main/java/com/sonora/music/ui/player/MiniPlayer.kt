@@ -33,19 +33,23 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.sonora.music.AppGraph
 import com.sonora.music.playback.PlayerState
 import com.sonora.music.ui.components.Artwork
 
 @Composable
-fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Modifier) {
+fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Modifier, shared: SharedArt? = null) {
     val song = state.current ?: return
     val conn = AppGraph.player
     val accent by rememberArtworkColor(song.thumbnail)
     val position = rememberPlaybackPosition(state.isPlaying, song.id)
     val duration = state.durationMs.takeIf { it > 0 } ?: (song.durationSec * 1000)
     var swipeX by remember { mutableFloatStateOf(0f) }
+    val container = MaterialTheme.colorScheme.surfaceContainerLow
+    val primary = MaterialTheme.colorScheme.primary
 
     Box(
         modifier
@@ -53,7 +57,7 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
             .graphicsLayer { translationX = swipeX * 0.5f }
             .shadow(12.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
-            .background(lerp(accent, Color(0xFF101013), 0.6f))
+            .background(lerp(accent, container, 0.62f))
             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
             .clickable(onClick = onExpand)
             .pointerInput(Unit) {
@@ -88,11 +92,11 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
                 val p = if (duration > 0) (position.value.toFloat() / duration).coerceIn(0f, 1f) else 0f
                 val h = 2.dp.toPx()
                 drawRect(Color.White.copy(alpha = 0.18f), Offset(0f, size.height - h), Size(size.width, h))
-                drawRect(Color.White, Offset(0f, size.height - h), Size(size.width * p, h))
+                drawRect(primary, Offset(0f, size.height - h), Size(size.width * p, h))
             }
     ) {
         Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(song.thumbnail, Modifier.size(42.dp), 6.dp, 140)
+            Artwork(song.thumbnail, Modifier.sharedArtwork(shared, song.id, RoundedCornerShape(8.dp)).size(42.dp), 8.dp, 140)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -110,9 +114,11 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
                 )
             }
             IconButton(onClick = { conn.togglePlay() }) {
-                Crossfade(state.isPlaying, label = "miniPP") { playing ->
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(30.dp))
-                }
+                PlayPauseGlyph(
+                    state.isPlaying,
+                    Color.White,
+                    Modifier.size(26.dp).semantics { contentDescription = if (state.isPlaying) "Pause" else "Play" },
+                )
             }
             IconButton(onClick = { conn.next() }, enabled = state.hasNext) {
                 Icon(Icons.Rounded.SkipNext, "Next")
