@@ -23,38 +23,51 @@ import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
 import com.sonora.music.AppGraph
+import com.sonora.music.ui.theme.LocalMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val ColorCache = LruCache<String, Color>(96)
 
-/** Extracts a vibrant color from the artwork (tiny 96px decode, cached) and animates to it. */
+/**
+ * The artwork's vibrant color (tiny 96px decode, cached), or null until it's known or when
+ * there's no artwork. Doesn't animate: see [rememberArtworkColor] for that.
+ */
 @Composable
-fun rememberArtworkColor(url: String?, fallback: Color = Color(0xFF3A3A44)): State<Color> {
+fun rememberArtworkSwatch(url: String?): Color? {
     val context = LocalContext.current
-    var target by remember { mutableStateOf(url?.let { ColorCache.get(it) } ?: fallback) }
+    var color by remember(url) { mutableStateOf(url?.let { ColorCache.get(it) }) }
     LaunchedEffect(url) {
-        if (url.isNullOrBlank()) {
-            target = fallback
-            return@LaunchedEffect
-        }
-        ColorCache.get(url)?.let {
-            target = it
-            return@LaunchedEffect
-        }
+        if (url.isNullOrBlank() || color != null) return@LaunchedEffect
         val result = context.imageLoader.execute(
             ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
         )
         val bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
-        val color = withContext(Dispatchers.Default) {
+        val extracted = withContext(Dispatchers.Default) {
             val palette = Palette.from(bitmap).maximumColorCount(16).generate()
             (palette.vibrantSwatch ?: palette.darkVibrantSwatch ?: palette.dominantSwatch)?.rgb?.let { Color(it) }
         } ?: return@LaunchedEffect
-        ColorCache.put(url, color)
-        target = color
+        ColorCache.put(url, extracted)
+        color = extracted
     }
-    return animateColorAsState(target, tween(700), label = "artworkColor")
+    return color
+}
+
+/** Extracts a vibrant color from the artwork and animates to it. */
+@Composable
+fun rememberArtworkColor(url: String?, fallback: Color = Color(0xFF3A3A44)): State<Color> {
+    val motion = LocalMotion.current
+    // Keep the last color while the next artwork's color is worked out (no flash to gray).
+    var last by remember { mutableStateOf(fallback) }
+    val swatch = rememberArtworkSwatch(url)
+    val target = when {
+        url.isNullOrBlank() -> fallback
+        swatch != null -> swatch
+        else -> last
+    }
+    SideEffect { last = target }
+    return animateColorAsState(target, motion.tween(700), label = "artworkColor")
 }
 
 /** Polls playback position only while composed: 5 Hz when playing, 1 Hz when paused. */

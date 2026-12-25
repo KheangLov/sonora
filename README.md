@@ -34,9 +34,25 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 **Updates**
 - **Update available** shows in the app when a newer build is out (Library → Sonora shows the version and checks on tap). It downloads the APK and opens Android's installer; it installs over the app you have and keeps your library. Needs the release key set up (see Signing).
 
+**Quick actions**
+- **Launcher shortcuts.** Long-press the Sonora icon: Continue, Shuffle liked, Search (opens with the keyboard up) and Downloads. Drag one to the home screen for a one-tap button.
+- **Quick Settings tile.** Add "Sonora" to the notification shade: it shows the song, plays and pauses with a tap, and a long-press opens the player.
+- **Repeat in the notification** and on the lock screen, next to ♥ (off → all → one).
+
+**Themes (Library → Appearance)**
+- **10 color themes:** Electric (lime, the default), Artwork (follows the cover of the song that's playing), Material You (your wallpaper colors, Android 12+), Sunset, Ocean, Nebula, Blossom, Aurora, Gold and Crimson. Picking one fades the whole app into it; there's a live preview at the top of the screen.
+- **Background:** Midnight (dark, tinted with your color), Graphite (neutral) or AMOLED (pure black).
+- **Player style:** Cover (big square artwork) or Vinyl (the cover as the label of a record that spins while it plays).
+- **Motion:** Full, Reduced (quicker, no looping effects) or Off. Android's "Remove animations" setting always wins.
+- The home-screen widget's play button takes the theme color too.
+
 **UI and UX**
-- Dark theme with a lime accent, bold type and 2025–26 style
-- The full-screen player picks up the artwork's color with an animated gradient
+- Dark theme, bold type, glowing accents and motion everywhere (all of it optional, see Motion above)
+- The full-screen player has a slowly drifting aurora of the artwork's colors that pulses with the music's beat and bass (measured on the phone, only while the player is open)
+- The mini player's artwork flies up into the full player and back down when you close it
+- Play / pause morphs between the two shapes; liking a song sets off a little burst
+- The nav bar's pill glides to the tab you pick; screens slide in and tabs fade through each other
+- Home, Library and playlists rise into place as they load; cards squish a little when pressed; playlist headers drift and fade as you scroll
 - The artwork grows slightly while playing and shrinks when paused. Swipe it left or right to skip.
 - Drag the player down to dismiss it. Swipe the mini player sideways to skip, or up to open the player.
 - Back always does the expected thing: closes the player or equalizer first, then clears a search or a mood, then goes back a screen
@@ -52,6 +68,9 @@ A native Kotlin + Jetpack Compose music app. It works like Spotify, takes its ca
 | No YouTube throttling | Streams are fetched in 1 MB range chunks (`YtDataSource`). Downloads use 2 MB chunks. |
 | Smooth scrolling | Artwork is decoded at the size it's shown (160 px rows, 1080 px player). Lists are keyed. Data classes are `@Immutable`. |
 | Few recompositions | The seek bar, mini-player progress, equalizer and shimmer animate in the draw phase only |
+| Smooth motion | Every 60 fps effect (aurora, beat glow, spinning vinyl, nav pill, press squish, list entrances) changes only draw or layer properties on its own layer, so it never recomposes the UI. Looping effects stop when paused, when the app is in the background, or when Motion is Reduced/Off. The music meter is one pass over each audio buffer and runs only while the player is open. |
+| Theme changes | Picking a theme fades for 0.45 s. The Artwork theme switches color instantly on each new song, since a fade would redraw every screen on every track change. |
+| Compiled ahead of time | `src/main/baseline-prof.txt` plus `androidx.profileinstaller`: the app's code and Compose are compiled when the APK is installed, not after days of use |
 | Fast lookups | Stream URLs are cached until they expire. Home feed sections load in parallel and are cached for 30 minutes. Artwork colors use an LRU cache. |
 | Small APK | R8 minify + resource shrinking. No DI framework and no Google Play Services. |
 

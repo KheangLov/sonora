@@ -13,6 +13,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.sonora.music.data.model.Song
+import com.sonora.music.ui.theme.LocalMotion
 
 /** Artwork with a requested decode size — keeps memory + jank low in long lists. */
 @Composable
@@ -54,7 +57,11 @@ fun Artwork(
 ) {
     val context = LocalContext.current
     val request = remember(url, sizePx) {
-        ImageRequest.Builder(context).data(url).size(sizePx).crossfade(220).build()
+        ImageRequest.Builder(context).data(url).size(sizePx).crossfade(220)
+            // While the big version loads, show the small one already in memory (no flash of
+            // the placeholder icon, e.g. as the mini player's art grows into the full player).
+            .apply { if (sizePx >= 400 && !url.isNullOrBlank()) placeholderMemoryCacheKey(url) }
+            .build()
     }
     Box(
         modifier
@@ -78,13 +85,25 @@ fun Artwork(
     }
 }
 
-/** Animated equalizer bars for the currently playing row. Draw-phase only: no recomposition. */
+/**
+ * Animated equalizer bars for the currently playing row. Draw-phase only: no recomposition.
+ * When paused (or with motion off) the bars sit still and no animation frames run at all.
+ */
 @Composable
 fun PlayingBars(
     playing: Boolean,
     modifier: Modifier = Modifier.size(18.dp),
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
+    if (playing && LocalMotion.current.enabled) {
+        AnimatedBars(modifier, color)
+    } else {
+        Canvas(modifier) { drawBars(color) { 0.3f } }
+    }
+}
+
+@Composable
+private fun AnimatedBars(modifier: Modifier, color: Color) {
     val transition = rememberInfiniteTransition(label = "bars")
     val bars = listOf(0, 160, 320).map { delay ->
         transition.animateFloat(
@@ -98,17 +117,19 @@ fun PlayingBars(
             label = "bar$delay",
         )
     }
-    Canvas(modifier) {
-        val w = size.width / 5f
-        bars.forEachIndexed { i, anim ->
-            val h = size.height * (if (playing) anim.value else 0.3f)
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(i * 2 * w, size.height - h),
-                size = Size(w, h),
-                cornerRadius = CornerRadius(w / 2),
-            )
-        }
+    Canvas(modifier) { drawBars(color) { bars[it].value } }
+}
+
+private inline fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBars(color: Color, height: (Int) -> Float) {
+    val w = size.width / 5f
+    for (i in 0 until 3) {
+        val h = size.height * height(i)
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(i * 2 * w, size.height - h),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(w / 2),
+        )
     }
 }
 
@@ -197,11 +218,18 @@ fun SongCard(
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
             .width(width)
+            .pressScale(interaction)
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
     ) {
         Box {
             Artwork(song.thumbnail, Modifier.size(width), 10.dp, 420)

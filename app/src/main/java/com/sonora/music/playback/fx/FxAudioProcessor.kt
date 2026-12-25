@@ -52,6 +52,10 @@ class FxAudioProcessor : BaseAudioProcessor() {
     private val bpZ2 = FloatArray(AudioFx.SPECTRUM_BARS)
     private val bpAcc = FloatArray(AudioFx.SPECTRUM_BARS)
 
+    // Level meter (loudness + bass) for the Now Playing glow
+    private var meterLp = 0f
+    private var meterK = 0.01f
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         val ok = (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT || inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
             inputAudioFormat.channelCount in 1..8
@@ -68,6 +72,9 @@ class FxAudioProcessor : BaseAudioProcessor() {
         }
         isFloat = f.encoding == C.ENCODING_PCM_FLOAT
         smoothK = 1f - exp(-1.0 / (0.012 * sampleRate.coerceAtLeast(1))).toFloat()
+        // One-pole low-pass around 150 Hz: what's left is the kick and the bass line.
+        meterK = 1f - exp(-2.0 * Math.PI * 150.0 / sampleRate.coerceAtLeast(1)).toFloat()
+        meterLp = 0f
         limRelease = 1f - exp(-1.0 / (0.120 * sampleRate.coerceAtLeast(1))).toFloat()
         applied = null
         limEnv = 1f
@@ -104,6 +111,7 @@ class FxAudioProcessor : BaseAudioProcessor() {
         val s = AudioFx.settings.value
         if (s !== applied) rebuild(s)
         val analyze = AudioFx.analyzerActive
+        if (AudioFx.meterActive) measure(inputBuffer)
         val out = replaceOutputBuffer(size)
 
         if (bypass && abs(pre - 1f) < 1e-4f && !analyze) {
@@ -189,6 +197,43 @@ class FxAudioProcessor : BaseAudioProcessor() {
             AudioFx.spectrum = levels
             AudioFx.spectrumAtNanos = System.nanoTime()
         }
+    }
+
+    /**
+     * Loudness and bass of this buffer for the player's glow. Reads the samples without moving
+     * the buffer's position; about one multiply-add per sample, so it's free next to decoding.
+     */
+    private fun measure(buf: ByteBuffer) {
+        val ch = channels
+        if (ch <= 0) return
+        val bytesPerSample = if (isFloat) 4 else 2
+        val frameBytes = bytesPerSample * ch
+        val start = buf.position()
+        val frames = buf.remaining() / frameBytes
+        if (frames == 0) return
+        var sum = 0f
+        var bassSum = 0f
+        var lp = meterLp
+        val k = meterK
+        for (n in 0 until frames) {
+            val at = start + n * frameBytes
+            var m = 0f
+            for (c in 0 until ch) {
+                val i = at + c * bytesPerSample
+                m += if (isFloat) buf.getFloat(i) else buf.getShort(i) / 32768f
+            }
+            m /= ch
+            sum += m * m
+            lp += (m - lp) * k
+            bassSum += lp * lp
+        }
+        meterLp = lp
+        val rms = sqrt(sum / frames)
+        val bassRms = sqrt(bassSum / frames)
+        // -48..-6 dBFS mapped to 0..1
+        AudioFx.level = ((20f * log10(rms + 1e-9f) + 48f) / 42f).coerceIn(0f, 1f)
+        AudioFx.bass = ((20f * log10(bassRms + 1e-9f) + 50f) / 42f).coerceIn(0f, 1f)
+        AudioFx.levelAtNanos = System.nanoTime()
     }
 
     companion object {

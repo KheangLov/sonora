@@ -23,6 +23,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import com.sonora.music.ui.components.riseIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -105,8 +107,23 @@ fun CollectionScreen(
     }
     val totalMs = songs.sumOf { it.durationSec } * 1000
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val motion = com.sonora.music.ui.theme.LocalMotion.current
+    val entrance = com.sonora.music.ui.components.rememberEntranceTracker()
+    androidx.compose.runtime.remember(entities.isNotEmpty()) { if (entities.isNotEmpty()) entrance.openWindow() }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item(key = "header") {
+            // Parallax: the header drifts up slower than the list and fades as you scroll.
+            // Read in the layer, so scrolling never recomposes it.
+            androidx.compose.foundation.layout.Box(
+                Modifier.graphicsLayer {
+                    if (motion.decorative && listState.firstVisibleItemIndex == 0) {
+                        val o = listState.firstVisibleItemScrollOffset.toFloat()
+                        translationY = o * 0.45f
+                        alpha = 1f - (o / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f) * 0.85f
+                    }
+                }
+            ) {
             CollectionHeader(
                 title = title,
                 subtitle = buildString {
@@ -139,6 +156,7 @@ fun CollectionScreen(
                     }
                 },
             )
+            }
         }
 
         if (entities.isEmpty()) {
@@ -195,6 +213,7 @@ fun CollectionScreen(
                 )
             } else SongRow(
                 song,
+                modifier = Modifier.riseIn(entrance, e.id, i),
                 onClick = {
                     val index = playable.indexOfFirst { it.id == e.id }
                     if (index >= 0) conn.play(playable, index) else conn.playRadio(song)

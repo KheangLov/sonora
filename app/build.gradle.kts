@@ -120,6 +120,10 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    // Installs the baseline profiles (ours in src/main/baseline-prof.txt + Compose's own) when the
+    // APK is sideloaded, so the code is compiled ahead of time: smoother scrolling and animations
+    // from the first launch instead of after days of background compilation.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Home screen widget
     implementation("androidx.glance:glance-appwidget:1.1.1")

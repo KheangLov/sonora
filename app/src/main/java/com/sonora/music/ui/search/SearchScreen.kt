@@ -25,6 +25,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import com.sonora.music.ui.components.pressScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -181,7 +183,12 @@ private val Genres = listOf(
 )
 
 @Composable
-fun SearchScreen(bottomPadding: Dp, vm: SearchViewModel = viewModel()) {
+fun SearchScreen(
+    bottomPadding: Dp,
+    focusRequested: Boolean = false,
+    onFocusHandled: () -> Unit = {},
+    vm: SearchViewModel = viewModel(),
+) {
     val query by vm.query.collectAsStateWithLifecycle()
     val submitted by vm.submitted.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
@@ -204,7 +211,7 @@ fun SearchScreen(bottomPadding: Dp, vm: SearchViewModel = viewModel()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
             Text("Search", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
-            SearchField(query, onChange = vm::onQuery, onSearch = submit)
+            SearchField(query, onChange = vm::onQuery, onSearch = submit, focusRequested = focusRequested, onFocusHandled = onFocusHandled)
         }
 
         val showResults = submitted != null && submitted == query
@@ -363,11 +370,28 @@ fun SearchScreen(bottomPadding: Dp, vm: SearchViewModel = viewModel()) {
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, onSearch: (String) -> Unit) {
+private fun SearchField(
+    query: String,
+    onChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    focusRequested: Boolean = false,
+    onFocusHandled: () -> Unit = {},
+) {
+    // The "Search" launcher shortcut lands here with the keyboard already up.
+    val requester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(focusRequested) {
+        if (focusRequested) {
+            kotlinx.coroutines.delay(300)
+            runCatching { requester.requestFocus() }
+            keyboard?.show()
+            onFocusHandled()
+        }
+    }
     TextField(
         value = query,
         onValueChange = onChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().focusRequester(requester),
         placeholder = { Text("Songs, artists, vibes…") },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = {
@@ -391,12 +415,14 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onSearch: (St
 
 @Composable
 private fun GenreTile(genre: Genre, modifier: Modifier, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         modifier
+            .pressScale(interaction)
             .height(96.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(Brush.linearGradient(listOf(genre.color, genre.color.copy(alpha = 0.55f))))
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = interaction, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick),
     ) {
         Text(
             genre.label,
