@@ -59,40 +59,81 @@ class YtMusicApi(private val client: OkHttpClient, private val account: AccountS
             .distinctBy { it.id }
     }
 
+    /**
+     * The songs inside a playlist / album / mix. Mixes are dynamic, and YouTube Music serves them
+     * either as a watch queue ("next") or as a browse page depending on where the card came from,
+     * so if one way comes back empty the other is tried before giving up.
+     * Network failures throw; an empty list means the collection really has no playable songs.
+     */
     fun collectionSongs(collection: YtCollection, maxPages: Int = 10): List<Song> {
         val out = LinkedHashMap<String, Song>()
+        val playlistId = collection.id.removePrefix("VL")
+        val isMix = playlistId.startsWith("RD")
         if (collection.isQueue) {
-            val response = post(
-                "next",
-                JSONObject()
-                    .put("playlistId", collection.id)
-                    .put("enablePersistentPlaylistPanel", true)
-                    .put("isAudioOnly", true),
-            )
-            collectSongs(response, out)
+            loadQueue(playlistId, out)
+            if (out.isEmpty()) loadBrowse("VL$playlistId", maxPages, out)
         } else {
-            var response = post("browse", JSONObject().put("browseId", collection.id))
-            collectSongs(response, out)
-            // Only follow the main list's continuation (not "related" shelves).
-            var token = findFirstOf(response, setOf("musicPlaylistShelfRenderer", "musicShelfRenderer"))
-                ?.let { findContinuation(it) }
-            var pages = 0
-            while (token != null && pages++ < maxPages) {
-                response = postContinuation(token)
-                val before = out.size
-                collectSongs(response, out)
-                if (out.size == before) break
-                token = findContinuation(response)
-            }
+            loadBrowse(collection.id, maxPages, out)
+            if (out.isEmpty() && (isMix || collection.id.startsWith("VL"))) loadQueue(playlistId, out)
         }
         // Album tracks have no per-row art/artist: borrow the album's.
         val fallbackArtist = collection.subtitle.split(" • ").firstOrNull { it.isNotBlank() && it !in TYPE_WORDS }.orEmpty()
-        return out.values.map { s ->
-            s.copy(
-                thumbnail = s.thumbnail.ifBlank { collection.thumbnail },
-                artist = s.artist.ifBlank { fallbackArtist },
-            )
-        }.filterNot(ContentFilter::blocks)
+        return out.values
+            .filter { it.title.isNotBlank() }
+            .map { s ->
+                s.copy(
+                    thumbnail = s.thumbnail.ifBlank { collection.thumbnail },
+                    artist = s.artist.ifBlank { fallbackArtist },
+                )
+            }
+            .filterNot(ContentFilter::blocks)
+    }
+
+    private fun loadQueue(playlistId: String, out: MutableMap<String, Song>) {
+        val response = post(
+            "next",
+            JSONObject()
+                .put("playlistId", playlistId)
+                .put("enablePersistentPlaylistPanel", true)
+                .put("isAudioOnly", true),
+        )
+        collectSongs(response, out)
+    }
+
+    private fun loadBrowse(browseId: String, maxPages: Int, out: MutableMap<String, Song>) {
+        var response = post("browse", JSONObject().put("browseId", browseId))
+        collectSongs(response, out)
+        // Only follow the main list's continuation (not "related" shelves).
+        var token = findFirstOf(response, setOf("musicPlaylistShelfRenderer", "musicShelfRenderer"))
+            ?.let { findContinuation(it) }
+        var pages = 0
+        while (token != null && pages++ < maxPages) {
+            response = postContinuation(token)
+            val before = out.size
+            collectSongs(response, out)
+            if (out.size == before) break
+            token = findContinuation(response)
+        }
+    }
+
+    /**
+     * YouTube Music's own radio for a song: the same "Up next" list the official app builds,
+     * music only, and personalised when you're signed in. Works signed out too.
+     */
+    fun radio(videoId: String): List<Song> {
+        val response = post(
+            "next",
+            JSONObject()
+                .put("videoId", videoId)
+                .put("playlistId", "RDAMVM$videoId")
+                .put("enablePersistentPlaylistPanel", true)
+                .put("isAudioOnly", true)
+                .put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL"),
+        )
+        val out = LinkedHashMap<String, Song>()
+        collectSongs(response, out)
+        out.remove(videoId)
+        return out.values.filter { it.title.isNotBlank() }.filterNot(ContentFilter::blocks)
     }
 
     /** Plain lyrics from YouTube Music's "Lyrics" tab, if the song has one. Works signed out too. */

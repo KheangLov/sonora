@@ -42,6 +42,7 @@ import com.sonora.music.data.db.toSong
 import com.sonora.music.data.download.Downloads
 import com.sonora.music.data.model.Song
 import com.sonora.music.data.model.formatDuration
+import com.sonora.music.data.model.songsLabel
 import com.sonora.music.ui.components.Artwork
 import com.sonora.music.ui.components.EmptyState
 import com.sonora.music.ui.components.SongActionsSheet
@@ -90,6 +91,7 @@ fun CollectionScreen(
         }
     }
     var confirmRestoreAll by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
 
     val (title, icon, gradient) = when (kind) {
         "liked" -> Triple("Liked Songs", Icons.Rounded.Favorite, LikedGradient)
@@ -105,7 +107,7 @@ fun CollectionScreen(
             CollectionHeader(
                 title = title,
                 subtitle = buildString {
-                    append("${songs.size} songs")
+                    append(songsLabel(songs.size))
                     if (totalMs > 0) append(" • ${formatDuration(totalMs)}")
                 },
                 icon = icon,
@@ -117,7 +119,7 @@ fun CollectionScreen(
                 enabled = playable.isNotEmpty(),
                 extraActions = {
                     when (kind) {
-                        "history" -> IconButton(onClick = { AppGraph.scope.launch { dao.clearHistory() } }) {
+                        "history" -> IconButton(onClick = { confirmClearHistory = true }, enabled = songs.isNotEmpty()) {
                             Icon(Icons.Rounded.DeleteSweep, "Clear history")
                         }
                         "downloads" -> Unit
@@ -127,7 +129,7 @@ fun CollectionScreen(
                         else -> IconButton(
                             onClick = {
                                 Downloads.downloadAll(context, songs)
-                                context.toast("Downloading ${songs.size} songs")
+                                context.toast("Downloading ${songsLabel(songs.size)}")
                             },
                             enabled = songs.isNotEmpty(),
                         ) { Icon(Icons.Rounded.Download, "Download all") }
@@ -188,6 +190,22 @@ fun CollectionScreen(
                 onMore = { menuSong = song },
             )
         }
+    }
+
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Clear listening history?") },
+            text = { Text("Recently played will be empty. Your likes, playlists and downloads stay.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppGraph.scope.launch { dao.clearHistory() }
+                    confirmClearHistory = false
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") } },
+        )
     }
 
     if (confirmRestoreAll) {

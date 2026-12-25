@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -193,7 +194,14 @@ fun SearchScreen(bottomPadding: Dp, vm: SearchViewModel = viewModel()) {
 
         val showResults = submitted != null && submitted == query
         val visibleResults = rememberVisibleSongs((results as? SearchResults.Success)?.songs.orEmpty())
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
+        val listState = rememberLazyListState()
+        // Scrolling the list puts the keyboard away so you can see the results.
+        LaunchedEffect(listState.isScrollInProgress) {
+            if (listState.isScrollInProgress) focus.clearFocus()
+        }
+        // A new search starts at the top, not where the last one was scrolled to.
+        LaunchedEffect(submitted) { listState.scrollToItem(0) }
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
             when {
                 showResults -> when (val r = results) {
                     SearchResults.Idle -> Unit

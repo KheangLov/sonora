@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -60,71 +62,74 @@ fun SongActionsSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(song.thumbnail, Modifier.size(56.dp), 6.dp, 200)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        // Scrolls, so every action (Share is last) stays reachable on small screens and in landscape.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(song.thumbnail, Modifier.size(56.dp), 6.dp, 200)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
             }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
-        SheetAction(Icons.Rounded.QueuePlayNext, "Play next") {
-            conn.playNext(song); context.toast("Playing next"); onDismiss()
-        }
-        SheetAction(Icons.Rounded.AddToQueue, "Add to queue") {
-            conn.addToQueue(song); context.toast("Added to queue"); onDismiss()
-        }
-        SheetAction(Icons.Rounded.Radio, "Start radio") {
-            conn.startRadioFrom(song); onDismiss()
-        }
-        val liked = entity?.liked == true
-        SheetAction(
-            if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
-            tint = if (liked) MaterialTheme.colorScheme.primary else null,
-        ) {
-            AppGraph.scope.launch { AppGraph.library.setLiked(song, !liked) }
-            onDismiss()
-        }
-        val disliked = entity?.disliked == true
-        SheetAction(
-            if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
-            if (disliked) "Remove dislike" else "Dislike — hide this song",
-            tint = if (disliked) MaterialTheme.colorScheme.error else null,
-        ) {
-            if (disliked) {
-                conn.undislike(song)
-                context.toast("Song is back")
-            } else {
-                conn.dislike(song)
-                context.toast("Hidden. Undo it in Library → Disliked songs")
+            SheetAction(Icons.Rounded.QueuePlayNext, "Play next") {
+                conn.playNext(song); context.toast("Playing next"); onDismiss()
             }
-            onDismiss()
-        }
-        val state = entity?.downloadState ?: DL_NONE
-        when (state) {
-            DL_DONE -> SheetAction(Icons.Rounded.DownloadDone, "Remove download", tint = MaterialTheme.colorScheme.primary) {
-                Downloads.remove(context, song.id); onDismiss()
+            SheetAction(Icons.Rounded.AddToQueue, "Add to queue") {
+                conn.addToQueue(song); context.toast("Added to queue"); onDismiss()
             }
-            DL_NONE, DL_FAILED -> SheetAction(Icons.Rounded.Download, if (state == DL_FAILED) "Retry download" else "Download") {
-                Downloads.download(context, song); context.toast("Downloading…"); onDismiss()
+            SheetAction(Icons.Rounded.Radio, "Start radio") {
+                conn.startRadioFrom(song); onDismiss()
             }
-            else -> SheetAction(Icons.Rounded.Download, "Downloading ${entity?.downloadProgress ?: 0}% — tap to cancel") {
-                Downloads.remove(context, song.id); onDismiss()
+            val liked = entity?.liked == true
+            SheetAction(
+                if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
+                tint = if (liked) MaterialTheme.colorScheme.primary else null,
+            ) {
+                AppGraph.scope.launch { AppGraph.library.setLiked(song, !liked) }
+                onDismiss()
             }
-        }
-        SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") { pickPlaylist = true }
-        if (onRemoveFromPlaylist != null) {
-            SheetAction(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") {
-                onRemoveFromPlaylist(); onDismiss()
+            val disliked = entity?.disliked == true
+            SheetAction(
+                if (disliked) Icons.Rounded.ThumbDown else Icons.Rounded.ThumbDownOffAlt,
+                if (disliked) "Remove dislike" else "Dislike and hide this song",
+                tint = if (disliked) MaterialTheme.colorScheme.error else null,
+            ) {
+                if (disliked) {
+                    conn.undislike(song)
+                    context.toast("Song is back")
+                } else {
+                    conn.dislike(song)
+                    context.toast("Hidden. Undo it in Library → Disliked songs")
+                }
+                onDismiss()
             }
+            val state = entity?.downloadState ?: DL_NONE
+            when (state) {
+                DL_DONE -> SheetAction(Icons.Rounded.DownloadDone, "Remove download", tint = MaterialTheme.colorScheme.primary) {
+                    Downloads.remove(context, song.id); onDismiss()
+                }
+                DL_NONE, DL_FAILED -> SheetAction(Icons.Rounded.Download, if (state == DL_FAILED) "Retry download" else "Download") {
+                    Downloads.download(context, song); context.toast("Downloading…"); onDismiss()
+                }
+                else -> SheetAction(Icons.Rounded.Download, "Downloading ${entity?.downloadProgress ?: 0}% — tap to cancel") {
+                    Downloads.remove(context, song.id); onDismiss()
+                }
+            }
+            SheetAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") { pickPlaylist = true }
+            if (onRemoveFromPlaylist != null) {
+                SheetAction(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") {
+                    onRemoveFromPlaylist(); onDismiss()
+                }
+            }
+            SheetAction(Icons.Rounded.Share, "Share") {
+                context.shareSong(song); onDismiss()
+            }
+            Spacer(Modifier.navigationBarsPadding().height(12.dp))
         }
-        SheetAction(Icons.Rounded.Share, "Share") {
-            context.shareSong(song); onDismiss()
-        }
-        Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
 
     if (pickPlaylist) {

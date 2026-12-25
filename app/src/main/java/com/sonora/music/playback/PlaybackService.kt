@@ -107,6 +107,40 @@ class PlaybackService : MediaSessionService() {
                 AppGraph.scope.launch { AppGraph.library.markPlayed(song) }
             }
 
+            /**
+             * Learns from how you listen: a song that plays to the end counts as "finished",
+             * one you skip forward in its first seconds counts as "skipped". Suggestions use both.
+             */
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                val oldItem = oldPosition.mediaItem ?: return
+                if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) return
+                val id = oldItem.mediaId
+                val dao = AppGraph.db.songDao()
+                when (reason) {
+                    Player.DISCONTINUITY_REASON_AUTO_TRANSITION ->
+                        AppGraph.scope.launch { dao.markCompleted(id) }
+                    Player.DISCONTINUITY_REASON_SEEK -> {
+                        val listened = oldPosition.positionMs
+                        val timeline = player.currentTimeline
+                        val wentForward = !timeline.isEmpty &&
+                            newPosition.mediaItemIndex < timeline.windowCount &&
+                            timeline.getPreviousWindowIndex(
+                                newPosition.mediaItemIndex,
+                                Player.REPEAT_MODE_OFF,
+                                player.shuffleModeEnabled,
+                            ) == oldPosition.mediaItemIndex
+                        // Under a second is usually a failed load, not a choice.
+                        if (wentForward && listened in 1_000 until SKIP_WINDOW_MS) {
+                            AppGraph.scope.launch { dao.markSkipped(id, System.currentTimeMillis()) }
+                        }
+                    }
+                }
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -276,5 +310,8 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_LIKE = "sonora.LIKE"
+
+        /** Skipping within this many ms of a song's start tells suggestions you weren't feeling it. */
+        private const val SKIP_WINDOW_MS = 30_000L
     }
 }

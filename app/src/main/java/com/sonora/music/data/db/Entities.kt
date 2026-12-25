@@ -33,6 +33,11 @@ data class SongEntity(
     val downloadedAt: Long = 0,
     @ColumnInfo(defaultValue = "0") val disliked: Boolean = false,
     @ColumnInfo(defaultValue = "0") val dislikedAt: Long = 0,
+    /** Times you skipped this song in its first seconds (a "not now" signal for suggestions). */
+    @ColumnInfo(defaultValue = "0") val skipCount: Int = 0,
+    @ColumnInfo(defaultValue = "0") val lastSkippedAt: Long = 0,
+    /** Times this song played to the end. */
+    @ColumnInfo(defaultValue = "0") val completeCount: Int = 0,
 )
 
 fun SongEntity.toSong() = Song(id, title, artist, thumbnail, durationSec)

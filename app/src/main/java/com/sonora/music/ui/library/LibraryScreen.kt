@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sonora.music.AppGraph
 import com.sonora.music.data.db.PlaylistWithCount
+import com.sonora.music.data.model.songsLabel
 import com.sonora.music.ui.components.Artwork
 import com.sonora.music.ui.components.SkeletonRow
 import com.sonora.music.data.youtube.YtCollection
@@ -106,6 +107,7 @@ fun LibraryScreen(
     val dislikedCount by remember { songs.dislikedCount() }.collectAsStateWithLifecycle(0)
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<PlaylistWithCount?>(null) }
+    var deleting by remember { mutableStateOf<PlaylistWithCount?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
         item(key = "header") {
@@ -129,10 +131,10 @@ fun LibraryScreen(
             }
         }
         item(key = "liked") {
-            LibraryTile("Liked Songs", "$likedCount songs", Icons.Rounded.Favorite, LikedGradient) { onOpenCollection("liked") }
+            LibraryTile("Liked Songs", songsLabel(likedCount), Icons.Rounded.Favorite, LikedGradient) { onOpenCollection("liked") }
         }
         item(key = "downloads") {
-            LibraryTile("Downloads", "$downloadCount songs • available offline", Icons.Rounded.DownloadForOffline, DownloadsGradient) {
+            LibraryTile("Downloads", "${songsLabel(downloadCount)} • available offline", Icons.Rounded.DownloadForOffline, DownloadsGradient) {
                 onOpenCollection("downloads")
             }
         }
@@ -199,7 +201,7 @@ fun LibraryScreen(
                     p,
                     onClick = { onOpenPlaylist(p.playlist.id) },
                     onRename = { renaming = p },
-                    onDelete = { AppGraph.scope.launch { AppGraph.library.deletePlaylist(p.playlist.id) } },
+                    onDelete = { deleting = p },
                 )
             }
         }
@@ -211,6 +213,21 @@ fun LibraryScreen(
             confirmLabel = "Create",
             onConfirm = { name -> AppGraph.scope.launch { AppGraph.library.createPlaylist(name) } },
             onDismiss = { creating = false },
+        )
+    }
+    deleting?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            title = { Text("Delete \"${p.playlist.name}\"?") },
+            text = { Text("The playlist goes away. Its songs stay in your library, likes and downloads.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    AppGraph.scope.launch { AppGraph.library.deletePlaylist(p.playlist.id) }
+                    deleting = null
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
     renaming?.let { p ->
@@ -254,7 +271,7 @@ private fun PlaylistRow(p: PlaylistWithCount, onClick: () -> Unit, onRename: () 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(p.playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Playlist • ${p.songCount} songs", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Playlist • ${songsLabel(p.songCount)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Box {
             IconButton(onClick = { menu = true }) {

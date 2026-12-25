@@ -17,6 +17,7 @@ import android.os.Bundle
 import com.sonora.music.AppGraph
 import com.sonora.music.data.filter.ContentFilter
 import com.sonora.music.data.model.Song
+import com.sonora.music.data.recs.Recommender
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -60,6 +61,10 @@ class PlayerConnection(private val context: Context) {
     val sleepAt: StateFlow<Long?> = _sleepAt.asStateFlow()
     private var sleepJob: Job? = null
 
+    /** Sleep timer set to "End of this song". */
+    private val _sleepAtEndOfSong = MutableStateFlow(false)
+    val sleepAtEndOfSong: StateFlow<Boolean> = _sleepAtEndOfSong.asStateFlow()
+
     private var cachedQueue: List<Song> = emptyList()
     private var errorStreak = 0
     private var extending = false
@@ -94,6 +99,14 @@ class PlayerConnection(private val context: Context) {
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             errorStreak = 0
+            if (_sleepAtEndOfSong.value && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                _sleepAtEndOfSong.value = false
+                controller?.run {
+                    pause()
+                    seekTo(0L)
+                }
+                _messages.tryEmit("Sleep timer: paused at the end of the song")
+            }
             // Never play a song you disliked, even if it was already sitting in the queue.
             val c = controller
             if (c != null && mediaItem != null && ContentFilter.isDisliked(mediaItem.mediaId) && c.hasNextMediaItem()) {
@@ -101,6 +114,11 @@ class PlayerConnection(private val context: Context) {
                 return
             }
             maybeExtendQueue()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // The queue ran out before the song ended: nothing left for the timer to do.
+            if (playbackState == Player.STATE_ENDED) _sleepAtEndOfSong.value = false
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -154,13 +172,13 @@ class PlayerConnection(private val context: Context) {
         c.play()
     }
 
-    /** Play one song, then keep going with related tracks (Spotify-style autoplay). */
+    /** Play one song, then keep going with songs picked for your taste (Spotify-style autoplay). */
     fun playRadio(song: Song) {
         play(listOf(song))
         scope.launch {
-            val related = fetchRelated(song.id)
+            val next = fetchUpNext(song, listOf(song), count = 20)
             withController { c ->
-                if (c.currentMediaItem?.mediaId == song.id) appendUnique(c, related)
+                if (c.currentMediaItem?.mediaId == song.id) appendUnique(c, next)
             }
         }
     }
@@ -212,6 +230,17 @@ class PlayerConnection(private val context: Context) {
         it.play()
     }
     fun removeAt(index: Int) = withController { it.removeMediaItem(index) }
+
+    /** Moves a queued song, e.g. from the queue's up / down buttons. */
+    fun moveItem(from: Int, to: Int) = withController { c ->
+        if (from in 0 until c.mediaItemCount && to in 0 until c.mediaItemCount && from != to) c.moveMediaItem(from, to)
+    }
+
+    /** Removes everything after the song that's playing. Autoplay refills it when the song ends. */
+    fun clearUpNext() = withController { c ->
+        val from = c.currentMediaItemIndex + 1
+        if (from < c.mediaItemCount) c.removeMediaItems(from, c.mediaItemCount)
+    }
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {
@@ -228,8 +257,15 @@ class PlayerConnection(private val context: Context) {
 
     fun position(): Long = controller?.currentPosition ?: 0L
 
+    fun setSleepTimerEndOfSong() {
+        sleepJob?.cancel()
+        _sleepAt.value = null
+        _sleepAtEndOfSong.value = true
+    }
+
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
+        _sleepAtEndOfSong.value = false
         if (minutes <= 0) {
             _sleepAt.value = null
             return
@@ -245,8 +281,9 @@ class PlayerConnection(private val context: Context) {
 
     // ------------------------------------------------------------ autoplay
 
-    private suspend fun fetchRelated(id: String): List<Song> =
-        runCatching { AppGraph.youtube.related(id) }.getOrDefault(emptyList())
+    private suspend fun fetchUpNext(seed: Song, queue: List<Song>, count: Int = 15): List<Song> =
+        runCatching { Recommender.upNext(seed, queue, count) }.getOrDefault(emptyList())
+            .ifEmpty { runCatching { AppGraph.youtube.related(seed.id) }.getOrDefault(emptyList()) }
 
     private fun appendUnique(c: MediaController, songs: List<Song>) {
         val existing = HashSet<String>()
@@ -259,12 +296,16 @@ class PlayerConnection(private val context: Context) {
         val c = controller ?: return
         if (extending || c.repeatMode != Player.REPEAT_MODE_OFF) return
         if (c.mediaItemCount - c.currentMediaItemIndex > 3) return
-        val id = c.currentMediaItem?.mediaId ?: return
+        val seed = c.currentMediaItem?.toSong() ?: return
+        val queue = List(c.mediaItemCount) { c.getMediaItemAt(it).toSong() }
         extending = true
         scope.launch {
-            val related = fetchRelated(id)
-            controller?.let { appendUnique(it, related) }
-            extending = false
+            try {
+                val next = fetchUpNext(seed, queue)
+                controller?.let { appendUnique(it, next) }
+            } finally {
+                extending = false
+            }
         }
     }
 
