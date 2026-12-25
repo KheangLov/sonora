@@ -86,13 +86,13 @@ object AudioFx {
 
     // ---------------------------------------------------------------- Effects
 
-    fun resetEffects() = update { it.copy(balance = 0f, stereoExpand = 0f, mono = false, tempo = 1f) }
+    fun resetEffects() = update { it.copy(balance = 0f, stereoExpand = 0f, mono = false, tempo = 1f, skipSilence = false) }
 
     /** True when anything audible is changed — used to tint the entry-point icon. */
     fun isActive(s: FxSettings): Boolean =
         (s.eqEnabled && (s.preamp != 0f || s.bands.any { it != 0f })) ||
             (s.toneEnabled && (s.bass > 0f || s.treble > 0f)) ||
-            s.balance != 0f || s.stereoExpand > 0f || s.mono || s.tempo != 1f
+            s.balance != 0f || s.stereoExpand > 0f || s.mono || s.tempo != 1f || s.skipSilence
 
     // ---------------------------------------------------------------- persistence
 
@@ -127,6 +127,7 @@ object AudioFx {
         .put("expand", s.stereoExpand.toDouble())
         .put("mono", s.mono)
         .put("tempo", s.tempo.toDouble())
+        .put("skipSilence", s.skipSilence)
 
     private fun decode(o: JSONObject): FxSettings {
         val d = FxSettings()
@@ -144,6 +145,7 @@ object AudioFx {
             stereoExpand = o.optDouble("expand", 0.0).toFloat(),
             mono = o.optBoolean("mono", false),
             tempo = o.optDouble("tempo", 1.0).toFloat().coerceIn(FxSettings.MIN_TEMPO, FxSettings.MAX_TEMPO),
+            skipSilence = o.optBoolean("skipSilence", false),
         )
     }
 

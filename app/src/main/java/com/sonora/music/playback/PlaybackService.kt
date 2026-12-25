@@ -53,6 +53,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private var likeJob: Job? = null
     private val likeCommand = SessionCommand(ACTION_LIKE, Bundle.EMPTY)
+    private var pendingPlayCount: com.sonora.music.data.model.Song? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -104,7 +105,22 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val song = mediaItem?.toSong() ?: return
+                // Restoring last session's queue (paused) at startup isn't a play.
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && !player.playWhenReady) {
+                    pendingPlayCount = song
+                    return
+                }
+                pendingPlayCount = null
                 AppGraph.scope.launch { AppGraph.library.markPlayed(song) }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The restored song counts once you actually press play.
+                val song = pendingPlayCount ?: return
+                if (playWhenReady && player.currentMediaItem?.mediaId == song.id) {
+                    pendingPlayCount = null
+                    AppGraph.scope.launch { AppGraph.library.markPlayed(song) }
+                }
             }
 
             /**
@@ -188,6 +204,19 @@ class PlaybackService : MediaSessionService() {
         scope.launch {
             AudioFx.settings.map { it.tempo }.distinctUntilChanged().collect { tempo ->
                 player.playbackParameters = PlaybackParameters(tempo)
+            }
+        }
+        scope.launch {
+            AudioFx.settings.map { it.skipSilence }.distinctUntilChanged().collect { skip ->
+                player.skipSilenceEnabled = skip
+            }
+        }
+        // Save the spot in the song every few seconds while playing, so the app resumes there
+        // even if Android closes it in the background (not only at the last pause or skip).
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(10_000)
+                if (player.isPlaying) QueueStore.save(this@PlaybackService, player)
             }
         }
     }

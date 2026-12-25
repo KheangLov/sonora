@@ -1,9 +1,33 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Every CI build gets a higher versionCode (from the GitHub Actions run number), so Android
+// treats it as an update. Local builds stay at 1.
+val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val appVersionCode = if (ciRun != null) 100 + ciRun else 1
+val appVersionName = if (ciRun != null) "1.1.$ciRun" else "1.1.0-dev"
+
+// One stable release key, so a new APK installs over the old app and keeps your library.
+// CI decodes it from the SIGNING_KEYSTORE_BASE64 secret (see README, "Signing").
+// Locally, put the same values in keystore.properties (git-ignored) or leave them out.
+val signingProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(env: String, prop: String): String? =
+    System.getenv(env)?.takeIf { it.isNotBlank() } ?: signingProps.getProperty(prop)?.takeIf { it.isNotBlank() }
+val releaseStoreFile = signingValue("SONORA_KEYSTORE_FILE", "storeFile")?.let { file(it) }?.takeIf { it.exists() }
+val releaseStorePassword = signingValue("SONORA_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("SONORA_KEY_ALIAS", "keyAlias") ?: "sonora"
+val releaseKeyPassword = signingValue("SONORA_KEY_PASSWORD", "keyPassword") ?: releaseStorePassword
+val releaseStoreType = signingValue("SONORA_KEYSTORE_TYPE", "storeType")
+val hasReleaseKey = releaseStoreFile != null && releaseStorePassword != null
 
 android {
     namespace = "com.sonora.music"
@@ -13,8 +37,23 @@ android {
         applicationId = "com.sonora.music"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+        // Where the in-app updater looks for new builds (GitHub Releases of this repo).
+        buildConfigField("String", "UPDATE_REPO", "\"KheangLov/sonora\"")
+        buildConfigField("boolean", "RELEASE_SIGNED", hasReleaseKey.toString())
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                releaseStoreType?.let { storeType = it }
+            }
+        }
     }
 
     buildTypes {
@@ -23,9 +62,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the CI-built APK installs directly.
-            // Replace with your own keystore before publishing anywhere.
-            signingConfig = signingConfigs.getByName("debug")
+            // The release key when it's set up; otherwise the debug key, which CI makes fresh on
+            // every run (such an APK only installs after uninstalling the old one).
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -43,6 +82,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {

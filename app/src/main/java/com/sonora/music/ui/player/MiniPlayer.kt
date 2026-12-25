@@ -10,6 +10,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +67,19 @@ fun MiniPlayer(state: PlayerState, onExpand: () -> Unit, modifier: Modifier = Mo
                     onHorizontalDrag = { change, amount ->
                         change.consume()
                         swipeX += amount
+                    },
+                )
+            }
+            // Swipe up to open the full player.
+            .pointerInput(Unit) {
+                val threshold = 40.dp.toPx()
+                var dy = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onDragEnd = { if (dy < -threshold) onExpand() },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        dy += amount
                     },
                 )
             }

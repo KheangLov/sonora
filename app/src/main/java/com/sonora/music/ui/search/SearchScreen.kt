@@ -2,6 +2,7 @@
 
 package com.sonora.music.ui.search
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -149,6 +150,15 @@ class SearchViewModel : ViewModel() {
         }
     }
 
+    /** Back on a search: clear it and show recent searches again. */
+    fun clear() {
+        searchJob?.cancel()
+        session = null
+        query.value = ""
+        submitted.value = null
+        results.value = SearchResults.Idle
+    }
+
     fun removeHistory(term: String) = viewModelScope.launch { lib.searches.delete(term) }
     fun clearHistory() = viewModelScope.launch { lib.searches.clear() }
 }
@@ -183,6 +193,11 @@ fun SearchScreen(bottomPadding: Dp, vm: SearchViewModel = viewModel()) {
 
     val submit: (String) -> Unit = {
         vm.submit(it)
+        focus.clearFocus()
+    }
+    // Back clears the search first, then leaves the Search tab.
+    BackHandler(enabled = query.isNotEmpty() || submitted != null) {
+        vm.clear()
         focus.clearFocus()
     }
 

@@ -29,6 +29,8 @@ data class FxSettings(
     val stereoExpand: Float = 0f,                             // 0..1
     val mono: Boolean = false,
     val tempo: Float = 1f,                                    // 0.5..2.0
+    /** Trims silent gaps (long intros/outros, quiet stretches in live recordings). */
+    val skipSilence: Boolean = false,
 ) {
     companion object {
         val BAND_FREQS = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)

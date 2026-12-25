@@ -17,6 +17,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -53,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -408,6 +411,11 @@ private fun PlayPauseButton(isPlaying: Boolean, buffering: Boolean, accent: Colo
 private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
     val conn = AppGraph.player
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = state.index.coerceAtLeast(0))
+    // Drag a song by its handle to move it in the queue.
+    var dragFrom by remember { mutableStateOf<Int?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(LocalDensity.current) { 66.dp.toPx() }
+    val queueSize by rememberUpdatedState(state.queue.size)
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         val upcoming = (state.queue.size - state.index - 1).coerceAtLeast(0)
         Row(
@@ -428,18 +436,52 @@ private fun QueueSheet(state: PlayerState, onDismiss: () -> Unit) {
         }
         LazyColumn(state = listState, modifier = Modifier.fillMaxHeight(0.75f)) {
             itemsIndexed(state.queue, key = { i, s -> "q_${i}_${s.id}" }) { i, s ->
+                val dragged = dragFrom == i
                 SongRow(
                     s,
                     onClick = { conn.skipTo(i) },
+                    modifier = Modifier
+                        .zIndex(if (dragged) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragged) dragDy else 0f }
+                        .background(if (dragged) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent),
                     isCurrent = i == state.index,
                     isPlaying = state.isPlaying,
-                    trailing = if (i != state.index) {
-                        {
-                            IconButton(onClick = { conn.removeAt(i) }) {
-                                Icon(Icons.Rounded.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (i != state.index) {
+                                IconButton(onClick = { conn.removeAt(i) }) {
+                                    Icon(Icons.Rounded.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
+                            Icon(
+                                Icons.Rounded.DragHandle,
+                                "Drag to move",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .pointerInput(i) {
+                                        detectDragGestures(
+                                            onDragStart = { dragFrom = i; dragDy = 0f },
+                                            onDragEnd = {
+                                                val from = dragFrom
+                                                if (from != null) {
+                                                    val to = (from + (dragDy / rowPx).roundToInt()).coerceIn(0, queueSize - 1)
+                                                    if (to != from) conn.moveItem(from, to)
+                                                }
+                                                dragFrom = null
+                                                dragDy = 0f
+                                            },
+                                            onDragCancel = { dragFrom = null; dragDy = 0f },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragDy += amount.y
+                                            },
+                                        )
+                                    }
+                                    .padding(12.dp),
+                            )
                         }
-                    } else null,
+                    },
                 )
             }
             item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }

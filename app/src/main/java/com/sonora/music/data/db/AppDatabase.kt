@@ -50,6 +50,18 @@ interface SongDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(song: SongEntity): Long
 
+    /** Restore from a backup (the merged row, downloads kept). */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(song: SongEntity)
+
+    /** Every song worth keeping in a backup. */
+    @Query(
+        """SELECT * FROM songs
+           WHERE liked = 1 OR disliked = 1 OR playCount > 0 OR skipCount > 0
+              OR id IN (SELECT songId FROM playlist_songs)"""
+    )
+    suspend fun backupSongs(): List<SongEntity>
+
     @Query(
         """UPDATE songs SET title = :title, artist = :artist,
            thumbnail = CASE WHEN :thumb = '' THEN thumbnail ELSE :thumb END,
@@ -176,6 +188,12 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists WHERE id = :id")
     fun observe(id: Long): Flow<PlaylistEntity?>
 
+    @Query("SELECT * FROM playlists ORDER BY createdAt")
+    suspend fun allPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_songs")
+    suspend fun allPlaylistSongs(): List<PlaylistSongEntity>
+
     @Query(
         """SELECT s.* FROM songs s JOIN playlist_songs ps ON ps.songId = s.id
            WHERE ps.playlistId = :id AND s.disliked = 0 ORDER BY ps.addedAt"""
@@ -196,6 +214,12 @@ interface SearchDao {
 
     @Query("DELETE FROM search_history")
     suspend fun clear()
+
+    @Query("SELECT * FROM search_history ORDER BY ts DESC")
+    suspend fun all(): List<SearchEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(entry: SearchEntity)
 }
 
 @Dao
