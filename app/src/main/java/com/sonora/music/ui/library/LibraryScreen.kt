@@ -53,6 +53,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.sonora.music.ui.components.EmptyState
 import com.sonora.music.ui.components.NameDialog
+import com.sonora.music.ui.components.pressScale
+import com.sonora.music.ui.components.rememberEntranceTracker
+import com.sonora.music.ui.components.riseIn
+import com.sonora.music.ui.theme.ThemeStore
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material.icons.rounded.Palette
 import kotlinx.coroutines.launch
 
 val LikedGradient = listOf(Color(0xFF5B3FFF), Color(0xFF9D8CFF))
@@ -104,8 +111,11 @@ fun LibraryScreen(
     onOpenPlaylist: (Long) -> Unit,
     onSignIn: () -> Unit,
     onOpenRemote: (YtCollection) -> Unit,
+    onOpenAppearance: () -> Unit = {},
 ) {
     val songs = AppGraph.db.songDao()
+    val entrance = rememberEntranceTracker()
+    val look by ThemeStore.settings.collectAsStateWithLifecycle()
     val account by AppGraph.account.state.collectAsStateWithLifecycle()
     val ytPlaylists by produceState<List<YtCollection>?>(null, account?.cookie) {
         value = if (account == null) null
@@ -142,6 +152,7 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Your Library", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = onOpenAppearance) { Icon(Icons.Rounded.Palette, "Appearance") }
                 IconButton(onClick = { creating = true }) { Icon(Icons.Rounded.Add, "New playlist") }
             }
         }
@@ -157,18 +168,18 @@ fun LibraryScreen(
             }
         }
         item(key = "liked") {
-            LibraryTile("Liked Songs", songsLabel(likedCount), Icons.Rounded.Favorite, LikedGradient) { onOpenCollection("liked") }
+            LibraryTile(modifier = Modifier.riseIn(entrance, "liked", 0), title = "Liked Songs", subtitle = songsLabel(likedCount), icon = Icons.Rounded.Favorite, gradient = LikedGradient) { onOpenCollection("liked") }
         }
         item(key = "downloads") {
-            LibraryTile("Downloads", "${songsLabel(downloadCount)} • available offline", Icons.Rounded.DownloadForOffline, DownloadsGradient) {
+            LibraryTile("Downloads", "${songsLabel(downloadCount)} • available offline", Icons.Rounded.DownloadForOffline, DownloadsGradient, Modifier.riseIn(entrance, "downloads", 1)) {
                 onOpenCollection("downloads")
             }
         }
         item(key = "history") {
-            LibraryTile("Recently played", "Your listening history", Icons.Rounded.History, HistoryGradient) { onOpenCollection("history") }
+            LibraryTile("Recently played", "Your listening history", Icons.Rounded.History, HistoryGradient, Modifier.riseIn(entrance, "history", 2)) { onOpenCollection("history") }
         }
         item(key = "disliked") {
-            LibraryTile("Disliked songs", "$dislikedCount hidden • tap to undo", Icons.Rounded.ThumbDown, DislikedGradient) {
+            LibraryTile("Disliked songs", "$dislikedCount hidden • tap to undo", Icons.Rounded.ThumbDown, DislikedGradient, Modifier.riseIn(entrance, "disliked", 3)) {
                 onOpenCollection("disliked")
             }
         }
@@ -237,6 +248,11 @@ fun LibraryScreen(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 8.dp),
             )
+        }
+        item(key = "appearance") {
+            SettingRow(Icons.Rounded.Palette, "Appearance", "${look.palette.label} theme · ${look.surface.label} · motion ${look.motion.label.lowercase()}") {
+                onOpenAppearance()
+            }
         }
         item(key = "backup") {
             SettingRow(Icons.Rounded.Backup, "Back up library", "Save likes, playlists and history to a file") {
@@ -346,13 +362,22 @@ private fun SettingRow(icon: ImageVector, title: String, subtitle: String, onCli
 }
 
 @Composable
-private fun LibraryTile(title: String, subtitle: String, icon: ImageVector, gradient: List<Color>, onClick: () -> Unit) {
+private fun LibraryTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    gradient: List<Color>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().clickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(60.dp).clip(RoundedCornerShape(8.dp)).background(Brush.linearGradient(gradient)),
+            Modifier.pressScale(interaction, 0.9f).size(60.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(gradient)),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
         Spacer(Modifier.width(14.dp))

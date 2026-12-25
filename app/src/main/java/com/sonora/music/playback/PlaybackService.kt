@@ -32,6 +32,7 @@ import com.sonora.music.playback.fx.AudioFx
 import com.sonora.music.playback.fx.FxAudioProcessor
 import com.sonora.music.ui.MainActivity
 import com.sonora.music.widget.WidgetUpdater
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -53,6 +54,8 @@ class PlaybackService : MediaSessionService() {
     private val scope = MainScope()
     private var likeJob: Job? = null
     private val likeCommand = SessionCommand(ACTION_LIKE, Bundle.EMPTY)
+    private val repeatCommand = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
+    private var likedNow = false
     private var pendingPlayCount: com.sonora.music.data.model.Song? = null
 
     override fun onCreate() {
@@ -179,6 +182,7 @@ class PlaybackService : MediaSessionService() {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED)) {
                     observeLike(player.currentMediaItem?.mediaId)
                 }
+                if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) updateLayout()
             }
         })
 
@@ -193,7 +197,7 @@ class PlaybackService : MediaSessionService() {
 
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
-            .setCustomLayout(listOf(likeButton(false)))
+            .setCustomLayout(listOf(likeButton(false), repeatButton(player.repeatMode)))
             .setCallback(SessionCallback())
             .build()
 
@@ -228,6 +232,7 @@ class PlaybackService : MediaSessionService() {
         ): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(likeCommand)
+                .add(repeatCommand)
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -240,6 +245,14 @@ class PlaybackService : MediaSessionService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_REPEAT) {
+                val p = session.player
+                p.repeatMode = when (p.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }
             if (customCommand.customAction == ACTION_LIKE) {
                 val song = session.player.currentMediaItem?.toSong()
                 if (song != null) {
@@ -283,6 +296,31 @@ class PlaybackService : MediaSessionService() {
             .setSessionCommand(likeCommand)
             .build()
 
+    /** Repeat in the notification and on the lock screen, next to ♥: off → all → one. */
+    private fun repeatButton(mode: Int): CommandButton =
+        CommandButton.Builder()
+            .setDisplayName(
+                when (mode) {
+                    Player.REPEAT_MODE_ALL -> "Repeat all (tap for repeat one)"
+                    Player.REPEAT_MODE_ONE -> "Repeat one (tap to turn off)"
+                    else -> "Repeat"
+                }
+            )
+            .setIconResId(
+                when (mode) {
+                    Player.REPEAT_MODE_ALL -> R.drawable.ic_notif_repeat_on
+                    Player.REPEAT_MODE_ONE -> R.drawable.ic_notif_repeat_one
+                    else -> R.drawable.ic_notif_repeat
+                }
+            )
+            .setSessionCommand(repeatCommand)
+            .build()
+
+    private fun updateLayout() {
+        val s = session ?: return
+        s.setCustomLayout(listOf(likeButton(likedNow), repeatButton(s.player.repeatMode)))
+    }
+
     /** Keeps the notification's ♥ in sync with the library, wherever the like came from. */
     private fun observeLike(id: String?) {
         likeJob?.cancel()
@@ -292,7 +330,8 @@ class PlaybackService : MediaSessionService() {
                 .map { it?.liked == true }
                 .distinctUntilChanged()
                 .collect { liked ->
-                    session?.setCustomLayout(listOf(likeButton(liked)))
+                    likedNow = liked
+                    updateLayout()
                     session?.player?.let(::refreshWidget)
                 }
         }
@@ -311,7 +350,10 @@ class PlaybackService : MediaSessionService() {
         AppGraph.scope.launch {
             runCatching {
                 val liked = song?.let { AppGraph.db.songDao().get(it.id)?.liked } == true
-                WidgetUpdater.update(context, song, playing, WidgetUpdater.Extras(liked, shuffle, repeat))
+                WidgetUpdater.update(
+                    context, song, playing,
+                    WidgetUpdater.Extras(liked, shuffle, repeat, com.sonora.music.ui.theme.Accent.toArgb()),
+                )
             }
         }
     }
@@ -339,6 +381,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         const val ACTION_LIKE = "sonora.LIKE"
+        const val ACTION_REPEAT = "sonora.REPEAT"
 
         /** Skipping within this many ms of a song's start tells suggestions you weren't feeling it. */
         private const val SKIP_WINDOW_MS = 30_000L

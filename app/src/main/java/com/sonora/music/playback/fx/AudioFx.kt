@@ -34,6 +34,16 @@ object AudioFx {
     @Volatile var spectrumAtNanos: Long = 0L
         internal set
 
+    // ---- Level meter for the Now Playing glow: loudness and bass, 0..1. Only measured while
+    // the player is open (one cheap pass over each audio buffer, no filters bank).
+    @Volatile var meterActive = false
+    @Volatile var level: Float = 0f
+        internal set
+    @Volatile var bass: Float = 0f
+        internal set
+    @Volatile var levelAtNanos: Long = 0L
+        internal set
+
     private var saveJob: Job? = null
 
     fun init(context: Context) {

@@ -41,6 +41,8 @@ import com.sonora.music.data.model.HomeSection
 import com.sonora.music.data.model.Song
 import com.sonora.music.playback.PlayerState
 import com.sonora.music.ui.components.*
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -172,6 +174,10 @@ fun HomeScreen(
     }
     val visibleMoodSongs = remember(moodSongs, disliked) { moodSongs?.let(ContentFilter::filterSongs) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    val entrance = rememberEntranceTracker()
+    // The feed's sections rise in when they arrive, even if that's a few seconds after opening.
+    val hasContent = visibleUi is HomeUi.Content
+    remember(hasContent) { if (hasContent) entrance.openWindow() }
     // Back closes a mood you picked before it leaves the app.
     BackHandler(enabled = mood != null) { vm.selectMood(null) }
 
@@ -188,8 +194,12 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomPadding + 16.dp)) {
-                item(key = "header") { HomeHeader(account?.name, onHistory = { onOpenCollection("history") }) }
-                item(key = "moods") { MoodChips(mood, vm::selectMood) }
+                item(key = "header") {
+                    Box(Modifier.riseIn(entrance, "header", 0)) {
+                        HomeHeader(account?.name, onHistory = { onOpenCollection("history") })
+                    }
+                }
+                item(key = "moods") { Box(Modifier.riseIn(entrance, "moods", 1)) { MoodChips(mood, vm::selectMood) } }
 
                 val selectedMood = mood
                 if (selectedMood != null) {
@@ -213,7 +223,9 @@ fun HomeScreen(
                 } else {
                     if (recent.isNotEmpty()) {
                         item(key = "recent") {
-                            RecentGrid(recent, player, onPlay = conn::playRadio, onMore = { menuSong = it })
+                            Box(Modifier.riseIn(entrance, "recent", 2)) {
+                                RecentGrid(recent, player, onPlay = conn::playRadio, onMore = { menuSong = it })
+                            }
                         }
                     }
                     when (val state = visibleUi) {
@@ -229,6 +241,7 @@ fun HomeScreen(
                         }
                         is HomeUi.Content -> state.sections.forEachIndexed { index, section ->
                             item(key = "section_$index") {
+                                Column(Modifier.riseIn(entrance, "section_$index", index + 3)) {
                                 if (section.collections.isEmpty() && section.songs.size >= 8 && (index == 0 || section.title.contains("pick", ignoreCase = true))) {
                                     QuickPicks(section, player, onPlay = conn::playRadio, onMore = { menuSong = it })
                                 } else {
@@ -238,6 +251,7 @@ fun HomeScreen(
                                         onMore = { menuSong = it },
                                         onOpenRemote = onOpenRemote,
                                     )
+                                }
                                 }
                             }
                         }
@@ -326,10 +340,19 @@ private fun RecentGrid(songs: List<Song>, player: PlayerState, onPlay: (Song) ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { s ->
                     val current = player.current?.id == s.id
+                    val interaction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .combinedClickable(onClick = { onPlay(s) }, onLongClick = { onMore(s) }),
+                        Modifier.weight(1f).pressScale(interaction, 0.96f).height(56.dp).clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (current) lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primary, 0.14f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onClick = { onPlay(s) },
+                                onLongClick = { onMore(s) },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Artwork(s.thumbnail, Modifier.size(56.dp), 0.dp, 160)
@@ -450,8 +473,10 @@ private fun CollectionCard(c: YtCollection, onClick: () -> Unit) {
         return
     }
     val isArtist = c.id.startsWith("UC")
+    val interaction = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(148.dp).clip(RoundedCornerShape(10.dp)).combinedClickable(onClick = onClick),
+        Modifier.width(148.dp).pressScale(interaction).clip(RoundedCornerShape(10.dp))
+            .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick),
         horizontalAlignment = if (isArtist) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Artwork(c.thumbnail, Modifier.size(148.dp), if (isArtist) 74.dp else 10.dp, 420)
@@ -471,7 +496,11 @@ private fun CollectionCard(c: YtCollection, onClick: () -> Unit) {
 @Composable
 private fun MixCard(c: YtCollection, onClick: () -> Unit) {
     val accent by rememberArtworkColor(c.thumbnail.ifBlank { null }, MaterialTheme.colorScheme.primary)
-    Column(Modifier.width(148.dp).clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick)) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier.width(148.dp).pressScale(interaction).clip(RoundedCornerShape(12.dp))
+            .combinedClickable(interactionSource = interaction, indication = LocalIndication.current, onClick = onClick)
+    ) {
         Box(Modifier.size(148.dp).clip(RoundedCornerShape(12.dp))) {
             Artwork(c.thumbnail, Modifier.fillMaxSize(), 12.dp, 420)
             Box(

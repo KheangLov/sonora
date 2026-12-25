@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.sonora.music.data.db.toSong
 
 @Immutable
 data class PlayerState(
@@ -193,6 +195,25 @@ class PlayerConnection(private val context: Context) {
     }
 
     fun startRadioFrom(song: Song) = playRadio(song)
+
+    /** Shuffles your liked songs (launcher shortcut). False when you haven't liked anything yet. */
+    suspend fun shuffleLiked(): Boolean {
+        val songs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            AppGraph.db.songDao().observeLiked().first()
+        }.map { it.toSong() }
+        if (songs.isEmpty()) return false
+        play(songs, shuffle = true)
+        return true
+    }
+
+    /** Continues the last song (launcher shortcut, tile). Does nothing if it's already playing. */
+    fun resume() = withController { c ->
+        if (!c.isPlaying && c.mediaItemCount > 0) {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
+            if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition()
+            c.play()
+        }
+    }
 
     fun playNext(song: Song) = withController { c ->
         if (c.mediaItemCount == 0) play(listOf(song))
