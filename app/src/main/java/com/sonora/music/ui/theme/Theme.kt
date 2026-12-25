@@ -94,7 +94,19 @@ fun SonoraTheme(content: @Composable () -> Unit) {
     // Re-read Android's animation switch whenever the app comes back to the front.
     var systemOff by remember { mutableStateOf(systemAnimationsOff(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { systemOff = systemAnimationsOff(context) }
-    val motion = remember(settings.motion, systemOff) { Motion(if (systemOff) MotionLevel.OFF else settings.motion) }
+    // Phones Android itself marks as low on memory get no looping effects, whatever the setting.
+    val lowEnd = remember {
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true
+    }
+    val motion = remember(settings.motion, systemOff, lowEnd) {
+        Motion(
+            when {
+                systemOff -> MotionLevel.OFF
+                lowEnd && settings.motion == MotionLevel.FULL -> MotionLevel.REDUCED
+                else -> settings.motion
+            }
+        )
+    }
 
     val target = resolveThemeColors(settings.palette)
 

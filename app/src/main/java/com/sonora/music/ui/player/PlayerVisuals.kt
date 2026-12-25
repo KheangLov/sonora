@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.withTransform
+import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -79,26 +82,35 @@ fun rememberPlayerPulse(running: Boolean, reactive: Boolean): PlayerPulse {
     LaunchedEffect(animate, listen) {
         if (!animate) {
             // Let the glow settle when paused instead of freezing mid-beat.
-            val from = pulse.energy
-            val settle = Animatable(from)
+            val settle = Animatable(pulse.energy)
             settle.animateTo(0f, tween(400)) { pulse.energy = value }
             return@LaunchedEffect
         }
+        // Let the player's opening transition finish first, so the two don't compete for frames.
+        delay(START_DELAY_MS)
         var last = 0L
+        var acc = 0f
         while (true) {
             withFrameNanos { now ->
                 if (last != 0L) {
-                    val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
-                    pulse.time += dt
-                    val target = if (listen && now - AudioFx.levelAtNanos < 400_000_000L) {
-                        // Bass drives most of it; overall loudness keeps quiet songs alive.
-                        (AudioFx.bass * 0.7f + AudioFx.level * 0.45f).coerceIn(0f, 1f)
-                    } else {
-                        0f
+                    acc += ((now - last) / 1_000_000_000f).coerceAtMost(0.1f)
+                    // The glow drifts slowly, so ~30 updates a second look the same as 60 or 120
+                    // and cost a fraction: on a 120 Hz screen this redraws 4x less.
+                    if (acc >= FRAME_STEP) {
+                        pulse.time += acc
+                        val target = if (listen && now - AudioFx.levelAtNanos < 400_000_000L) {
+                            // Bass drives most of it; overall loudness keeps quiet songs alive.
+                            (AudioFx.bass * 0.7f + AudioFx.level * 0.45f).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        // Fast attack, slow release: it kicks with the beat and eases off.
+                        val k = if (target > pulse.energy) 0.6f else 0.15f
+                        val next = pulse.energy + (target - pulse.energy) * k
+                        // Skip tiny changes: no redraw for movement nobody could see.
+                        if (kotlin.math.abs(next - pulse.energy) > 0.004f) pulse.energy = next
+                        acc = 0f
                     }
-                    // Fast attack, slow release: it kicks with the beat and eases off.
-                    val k = if (target > pulse.energy) 0.45f else 0.08f
-                    pulse.energy += (target - pulse.energy) * k
                 }
                 last = now
             }
@@ -106,6 +118,9 @@ fun rememberPlayerPulse(running: Boolean, reactive: Boolean): PlayerPulse {
     }
     return pulse
 }
+
+private const val FRAME_STEP = 1f / 30f
+private const val START_DELAY_MS = 450L
 
 /**
  * The Now Playing background: the artwork's color washing down into the theme background, with
@@ -125,61 +140,80 @@ fun AuroraBackdrop(
         modifier
             .fillMaxSize()
             .graphicsLayer()
-            .drawBehind {
-                drawRect(
-                    Brush.verticalGradient(
-                        listOf(lerp(accent, Color.Black, 0.3f), lerp(accent, Color.Black, 0.78f), background)
-                    )
+            .drawWithCache {
+                // Every brush is built once per size / color change, never per frame: the blobs
+                // are one unit-sized gradient each, moved and scaled with a transform.
+                val base = Brush.verticalGradient(
+                    listOf(lerp(accent, Color.Black, 0.3f), lerp(accent, Color.Black, 0.78f), background)
                 )
-                val t = pulse.time
-                val e = pulse.energy
-                val w = size.width
-                val h = size.height
-                blob(accent, 0.42f + 0.18f * e, Offset(w * (0.22f + 0.14f * sin(t * 0.31f)), h * (0.16f + 0.07f * cos(t * 0.23f))), w * (0.78f + 0.22f * e))
-                blob(secondary, 0.30f + 0.12f * e, Offset(w * (0.84f + 0.1f * cos(t * 0.27f)), h * (0.34f + 0.09f * sin(t * 0.19f))), w * (0.66f + 0.14f * e))
-                blob(tertiary, 0.20f + 0.10f * e, Offset(w * (0.42f + 0.22f * sin(t * 0.17f + 1.3f)), h * (0.6f + 0.06f * cos(t * 0.29f))), w * 0.62f)
-                // Fade to the plain background at the bottom so the controls stay easy to read.
-                drawRect(
-                    Brush.verticalGradient(
-                        0.5f to Color.Transparent,
-                        1f to background.copy(alpha = 0.92f),
-                    )
+                val blobA = unitBlob(accent)
+                val blobB = unitBlob(secondary)
+                val blobC = unitBlob(tertiary)
+                val fadeTop = size.height * 0.5f
+                val fade = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    1f to background.copy(alpha = 0.92f),
+                    startY = fadeTop,
+                    endY = size.height,
                 )
+                onDrawBehind {
+                    drawRect(base)
+                    val t = pulse.time
+                    val e = pulse.energy
+                    val w = size.width
+                    val h = size.height
+                    blob(blobA, 0.42f + 0.18f * e, w * (0.22f + 0.14f * sin(t * 0.31f)), h * (0.16f + 0.07f * cos(t * 0.23f)), w * (0.78f + 0.22f * e))
+                    blob(blobB, 0.30f + 0.12f * e, w * (0.84f + 0.1f * cos(t * 0.27f)), h * (0.34f + 0.09f * sin(t * 0.19f)), w * (0.66f + 0.14f * e))
+                    blob(blobC, 0.20f + 0.10f * e, w * (0.42f + 0.22f * sin(t * 0.17f + 1.3f)), h * (0.6f + 0.06f * cos(t * 0.29f)), w * 0.62f)
+                    // Fade to the plain background at the bottom so the controls stay easy to
+                    // read. Only the lower half: no need to paint over the whole screen.
+                    drawRect(fade, topLeft = Offset(0f, fadeTop), size = androidx.compose.ui.geometry.Size(w, h - fadeTop))
+                }
             }
     )
 }
 
-private fun DrawScope.blob(color: Color, alpha: Float, center: Offset, radius: Float) {
-    drawCircle(
-        Brush.radialGradient(
-            0f to color.copy(alpha = alpha.coerceIn(0f, 1f)),
-            0.55f to color.copy(alpha = alpha.coerceIn(0f, 1f) * 0.35f),
-            1f to color.copy(alpha = 0f),
-            center = center,
-            radius = radius,
-        ),
-        radius = radius,
-        center = center,
-    )
+/** A soft round light of [color], 1 px in radius around (0, 0); drawn scaled into place. */
+private fun unitBlob(color: Color): Brush = Brush.radialGradient(
+    0f to color,
+    0.55f to color.copy(alpha = color.alpha * 0.35f),
+    1f to color.copy(alpha = 0f),
+    center = Offset.Zero,
+    radius = 1f,
+)
+
+private fun DrawScope.blob(brush: Brush, alpha: Float, cx: Float, cy: Float, radius: Float) {
+    withTransform({
+        translate(cx, cy)
+        scale(radius, radius, pivot = Offset.Zero)
+    }) {
+        drawCircle(brush, radius = 1f, center = Offset.Zero, alpha = alpha.coerceIn(0f, 1f))
+    }
 }
 
-/** A soft colored halo behind the artwork that breathes with the music. */
+/** A soft colored halo behind the artwork that breathes with the music. One cached brush. */
 fun Modifier.artGlow(color: Color, pulse: PlayerPulse): Modifier = this
     .graphicsLayer()
-    .drawBehind {
-        val e = pulse.energy
-        val r = size.minDimension * (0.62f + 0.12f * e)
-        drawCircle(
-            Brush.radialGradient(
-                0f to color.copy(alpha = 0.55f + 0.3f * e),
-                0.6f to color.copy(alpha = 0.18f + 0.12f * e),
-                1f to color.copy(alpha = 0f),
-                center = center,
-                radius = r,
-            ),
-            radius = r,
-            center = center,
+    .drawWithCache {
+        val glow = Brush.radialGradient(
+            0f to color,
+            0.6f to color.copy(alpha = 0.33f),
+            1f to color.copy(alpha = 0f),
+            center = Offset.Zero,
+            radius = 1f,
         )
+        val c = center
+        val base = size.minDimension
+        onDrawBehind {
+            val e = pulse.energy
+            val r = base * (0.62f + 0.12f * e)
+            withTransform({
+                translate(c.x, c.y)
+                scale(r, r, pivot = Offset.Zero)
+            }) {
+                drawCircle(glow, radius = 1f, center = Offset.Zero, alpha = (0.55f + 0.3f * e).coerceIn(0f, 1f))
+            }
+        }
     }
 
 /**

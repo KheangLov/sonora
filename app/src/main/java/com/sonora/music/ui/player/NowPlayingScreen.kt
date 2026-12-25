@@ -111,7 +111,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}, s
     val pulse = rememberPlayerPulse(running = state.isPlaying, reactive = look.reactive)
     val position = rememberPlaybackPosition(state.isPlaying, song.id)
     val duration = state.durationMs.takeIf { it > 0 } ?: (song.durationSec * 1000)
-    var scrub by remember { mutableStateOf<Float?>(null) }
+    // Held as a State and read only inside PlaybackTimes, so scrubbing and the clock ticking
+    // never recompose the whole player.
+    val scrub = remember { mutableStateOf<Float?>(null) }
     // After a seek, show where you seeked to until playback catches up (no jump back to the old spot).
     var pendingSeek by remember(song.id) { mutableStateOf<Long?>(null) }
     LaunchedEffect(pendingSeek) {
@@ -245,7 +247,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}, s
                         Modifier
                             .fillMaxSize()
                             .sharedArtwork(shared, s.id, RoundedCornerShape(18.dp))
-                            .shadow(32.dp, RoundedCornerShape(18.dp), ambientColor = accent, spotColor = accent),
+                            .shadow(18.dp, RoundedCornerShape(18.dp), ambientColor = accent, spotColor = accent),
                         corner = 18.dp,
                         sizePx = 1080,
                     )
@@ -296,19 +298,14 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}, s
             SeekBar(
                 color = primary,
                 progress = { if (duration > 0) (pendingSeek ?: position.value).toFloat() / duration else 0f },
-                onScrub = { scrub = it },
+                onScrub = { scrub.value = it },
                 onSeek = {
                     val target = (it * duration).toLong()
                     pendingSeek = target
                     conn.seekTo(target)
                 },
             )
-            Row(Modifier.fillMaxWidth()) {
-                val shown = scrub?.let { (it * duration).toLong() } ?: pendingSeek ?: position.value
-                Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                Spacer(Modifier.weight(1f))
-                Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-            }
+            PlaybackTimes(position, scrub, pendingSeek, duration)
 
             Spacer(Modifier.height(12.dp))
 
@@ -394,6 +391,24 @@ fun NowPlayingScreen(onCollapse: () -> Unit, onOpenEqualizer: () -> Unit = {}, s
     if (showSleep) SleepTimerDialog(sleepAt, sleepAtEnd, onDismiss = { showSleep = false })
 }
 
+/**
+ * Elapsed / total time. Its own small scope that only recomposes when the shown second changes
+ * (before, the whole player recomposed five times a second to update this one label).
+ */
+@Composable
+private fun PlaybackTimes(position: State<Long>, scrub: State<Float?>, pendingSeek: Long?, duration: Long) {
+    val elapsed by remember(duration, pendingSeek) {
+        derivedStateOf {
+            formatDuration(scrub.value?.let { (it * duration).toLong() } ?: pendingSeek ?: position.value)
+        }
+    }
+    Row(Modifier.fillMaxWidth()) {
+        Text(elapsed, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+        Spacer(Modifier.weight(1f))
+        Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
+    }
+}
+
 @Composable
 private fun ToggleIcon(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
@@ -434,7 +449,7 @@ private fun PlayPauseButton(isPlaying: Boolean, buffering: Boolean, pulse: Playe
                 scaleX = s
                 scaleY = s
             }
-            .shadow(20.dp, CircleShape, ambientColor = color, spotColor = color)
+            .shadow(12.dp, CircleShape, ambientColor = color, spotColor = color)
             .clip(CircleShape)
             .background(color)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
